@@ -47,18 +47,6 @@
     "ast_hash": "fee9cdc5004036844e0dfb9b5a919b30",
     "semantic_hash": "fee9cdc5004036844e0dfb9b5a919b30"
   },
-  "apps/server/src/engine/debug_cohere_usage.ts": {
-    "mtime": 1797938961.2074993,
-    "seen": 1797958726.561781,
-    "ast_hash": "b32ef2b37a654580c75103bbc054f2be",
-    "semantic_hash": "b32ef2b37a654580c75103bbc054f2be"
-  },
-  "apps/server/src/engine/debug_usage_check.ts": {
-    "mtime": 1797939320.04422,
-    "seen": 1797958726.5619397,
-    "ast_hash": "a83a9104c9b421c01f181f9aa579cfa9",
-    "semantic_hash": "a83a9104c9b421c01f181f9aa579cfa9"
-  },
   "apps/server/src/engine/evaluator.ts": {
     "mtime": 1797934709.8678143,
     "seen": 1797958726.5621724,
@@ -649,9 +637,9 @@
     "semantic_hash": ""
   },
   "docs/ALL_IN_ONE_PLAN.md": {
-    "mtime": 1797959705.6548145,
-    "seen": 1797959714.1214051,
-    "ast_hash": "d6dfeb529ecfb1135cf93047545f6cb9",
+    "mtime": 1797959897.870134,
+    "seen": 1797959904.838064,
+    "ast_hash": "63d4369b1defd2ba254526dd76e4e698",
     "semantic_hash": ""
   },
   "docs/ARCHITECTURE.md": {
