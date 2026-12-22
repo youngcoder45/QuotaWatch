@@ -2,81 +2,76 @@
 
 ## Goal
 
-One screen shows every AI provider you use, their limits and spend, and which limit you will hit first. QuotaWatch must read provider usage **directly** with your API keys. You must not need to route your traffic through the QuotaWatch proxy.
+One screen shows every AI provider you use, their limits and spend, and which limit you will hit first. QuotaWatch reads provider usage **directly** with your API keys. You do not need to route traffic through the QuotaWatch proxy.
 
-The proxy stays as an optional extra for header capture and request logs. It is not the only data source.
+The proxy stays as an optional tool for response-header capture and request logs. It is not the only data source.
 
-## What the repo does today
+## Decisions from the user (scope)
 
-| Area | Today | Gap |
+- **Providers in use:** OpenCode, Kilo, Z.ai, OpenAI, Gemini API, OpenRouter, Groq, Cohere, Cloudflare Workers AI, Antigravity, Agnes, Freebuff.
+- **Admin keys:** available for most providers that offer them.
+- **No probes:** QuotaWatch must not send extra test requests to read limit headers. Manual entry is the fallback.
+- **Main screen:** both. A "next limit to hit" banner and a provider table with spend.
+
+## Honest limit of no-proxy, no-probe monitoring
+
+The rate-limit windows (RPM, TPM, RPD) are visible only in response headers or the provider web console for some providers. With no proxy and no probe, QuotaWatch cannot read them live.
+
+| Provider | Direct source (no proxy) | Data without proxy |
 | --- | --- | --- |
-| `LIVE_API` pollers | OpenAI (admin key), Anthropic (admin key), OpenRouter, DeepSeek, Kimi, Z.ai (unofficial), Cloudflare, OpenCode, custom | These need special admin/management keys in some cases. They report spend and balance, not the short rate-limit windows (RPM/TPM). |
-| `PROXY_METER` / `LIVE_HEADER` only | Groq, Cohere, Gemini API, Mistral, SambaNova, SiliconFlow, Kilo, Ollama Cloud, Agnes, Antigravity, Freebuff | No data at all unless traffic passes through the proxy, or the user types a manual value. This is the problem the user sees. |
-| Overview page | Card grid, summary strip, priority table sorted by ETA to exhaustion, 24h spend | It only looks complete when accounts have live data. Proxy-only accounts show empty buckets. There is no clear "data source" warning and no unified monthly spend. |
-| Onboarding | Provider modal mentions proxy; docs lead with the proxy | User must find the direct poll option or the proxy. The flow should ask only for a key or admin key first. |
+| OpenRouter | Key poll `/api/v1/key`; management key `/api/v1/credits` (exists) | Live balance, key limit and usage |
+| OpenAI | Admin key poll org usage + costs (exists) | Live org spend/usage. Per-key RPM/TPM are manual. |
+| Cloudflare Workers AI | Account ID + token GraphQL analytics (exists) | Live neurons/day and spend |
+| OpenCode | Usage endpoint poll (exists, set in account config) | Live 5h/weekly/monthly percentages |
+| Z.ai | Coding-plan monitor poll (exists, unofficial/best-effort) | Live plan quota where the endpoint answers |
+| Antigravity | Local read-only connector `scripts/antigravity-sync.mjs` (exists) | Live percentages from local snapshot |
+| Gemini API | None public for AI Studio keys | Manual buckets |
+| Groq | None public; limits are header-only | Manual buckets |
+| Cohere | None public; limits are header-only | Manual buckets |
+| Kilo | Header-only (`cost_microdollars`, rate limits) | Manual buckets |
+| Agnes | None public | Manual buckets |
+| Freebuff | None (informational) | Manual note |
 
-## Target design: three direct data modes (no proxy)
-
-1. **Direct poll (`LIVE_API`)** — server calls a provider usage, balance or cost endpoint with the stored key. Already exists for some providers. Extend it where a real endpoint exists.
-2. **Direct probe (`PROBE_HEADER`)** — new mode. Server sends one small, scheduled request with the stored key and reads the rate-limit headers (`x-ratelimit-*`, `anthropic-ratelimit-*`, `x-ratelimit-*` Groq/SambaNova) from the response. Traffic does not pass through QuotaWatch. This gives live RPM/TPM/RPD limits for providers that have no usage API.
-   - Per-account choice of a cheap model and interval (default 15 minutes, minimum 5 minutes).
-   - The request is marked `is_probe` so it never counts as real user usage or spend.
-   - Shows estimated probe cost in the UI. Probe stops on auth error. Probe 429 does not raise a usage-spike alert.
-   - Works only after the user enables it for that account.
-3. **Manual (`MANUAL`)** — for seats with no API (ChatGPT Plus, Claude Pro, web plans). User enters a percentage or marks a bucket.
-
-The UI labels the data source for each account and bucket: `Direct API`, `Direct probe`, `Proxy`, `Local daemon`, `Manual`. If an account has no direct source and no recent data, the overview shows a "no data source" warning with a link to fix it.
+If a provider is proxy-only and has no manual value, the UI must show a clear "no live data" hint with the two options: enter a manual value, or send traffic through the optional proxy.
 
 ## Phases
 
-### Phase A — Decide scope (needs user answers)
+### Phase 1 — One-screen dashboard and data-source honesty (this slice)
 
-Answer these questions before Phase B:
+- Overview: add an **All Providers** table: provider, data source badge, tightest limit with % used, ETA to limit, reset in, 24h logged spend, risk, and a "no live data" warning when an account has no usable values.
+- Per-account 24h spend in telemetry, from `request_logs`.
+- Empty state and banner text must not tell the user that the proxy is required. Say "add a provider key or enter a manual value".
+- Exit: build passes, typecheck passes, tests pass. Overview shows every provider in one table with one row per provider.
 
-1. Which providers do you actually use? (list from the 20 adapters or a custom gateway)
-2. For OpenAI, Anthropic, Kimi and OpenRouter: do you have an admin/management key, or only a normal API key?
-3. For providers without a usage API (Groq, Cohere, Mistral, Gemini API, SambaNova, SiliconFlow): is a small periodic probe request OK? (It costs a few tokens or is free, about 0.001 USD each time for paid models.)
-4. Do you want the main screen to be the "hit first" limit ranking, unified spend, or both?
+### Phase 2 — Direct polling for the chosen providers (verify and fix)
 
-### Phase B — Direct probe mode (server)
+- Verify in a live run: OpenRouter key poll, OpenAI admin usage/cost poll, Cloudflare GraphQL poll, OpenCode usage poll, Z.ai quota poll, Antigravity connector.
+- Fix any adapter that fails with a real key. Add sanitized fixture tests for each poller.
+- For providers with no public endpoint (Gemini API, Groq, Cohere, Kilo, Agnes, Freebuff): set their default presets to `MANUAL` and show in the add-provider modal that live limits need the optional proxy or manual entry. Do not show proxy-only buckets as if they were live.
+- Exit: each chosen provider shows either a live value or an honest "manual only" state.
 
-- Add `PROBE_HEADER` to `TelemetryMode` in `providers/types.ts` and to the UI badge map.
-- Add an optional `probe` recipe to `ProviderAdapter`: endpoint, method, body builder (1 output token), model default, and header parser (reuse `parseResponseHeaders`).
-- Add recipes for Groq, Cohere, Gemini API, Mistral, SambaNova, SiliconFlow, Kilo, Ollama Cloud.
-- Add a `probe()` runner in `engine/` called by the poller on a per-account interval.
-- Add `probe_enabled`, `probe_model`, `probe_interval_sec` to account config and modal.
-- Add request-log flag `is_probe` (migration) and exclude probe rows from usage and spend totals.
-- Add "Test probe" button on Provider Detail that shows parsed limits and estimated cost.
-- Exit: on a test account (e.g. Groq or Cohere), enabling probe fills RPM/RPD/TPM buckets every 15 minutes without any proxy traffic. Unit tests cover header parse, cost guard, auth stop and the probe-exclusion query.
+### Phase 3 — Unified spend and balances
 
-### Phase C — Direct pollers for the user's providers
+- Show month-to-date spend across providers where cost is known (logged requests plus provider cost pollers). Mark providers with unknown cost.
+- Show balances (OpenRouter credits, Cloudflare, DeepSeek-style) in one row.
+- Exit: spend totals match the provider dashboards for the same period where data exists.
 
-- For each provider the user uses, check for a real usage/balance/quota endpoint and add a `poll()` if one exists:
-  - already present: OpenRouter, DeepSeek, Kimi, Z.ai, Cloudflare, OpenCode, OpenAI admin, Anthropic admin, custom.
-  - to check and add if real: SiliconFlow account/balance endpoint, Ollama Cloud balance, Mistral usage, Gemini project quota (only for GCP projects, not AI Studio keys), Groq (none public), Cohere (none public), SambaNova (none public).
-- When no endpoint exists, mark the adapter "direct probe recommended" and keep probe as the way to get live limits.
-- Exit: each of the user's providers has one working direct mode without the proxy.
+### Phase 4 — Add-provider flow
 
-### Phase D — One-screen dashboard (web)
+- Ask for the API key or admin key first. Proxy config and manual buckets become secondary sections.
+- Add a "what will I get" hint per provider: live limits, live spend, or manual only.
+- Exit: a new provider can be added with a key alone, with no proxy step.
 
-- Overview header: one global "next limit to hit" banner (provider, bucket, % used, ETA, reset time), across all providers.
-- New "Limits at risk" table on Overview: every bucket across all providers, sorted by ETA and risk. Works on phone width.
-- Unified spend: today / 24h / month to date across providers where cost is known. Mark providers with unknown cost.
-- Provider table: data source badge, status, tightest bucket, reset in, spend, and a "Fix data source" link when no direct source is set.
-- Add-provider flow: key or admin key first. Proxy is an optional collapsible section, not the default.
-- Exit: with several providers connected directly, the overview shows which one hits its limit first and why, with no proxy traffic.
+### Phase 5 — Docs, tests, cleanup
 
-### Phase E — Docs, tests, cleanup
-
-- Update README, ARCHITECTURE and TESTING with the direct modes and probe rules.
-- Add route/engine tests for probe and direct status.
-- Remove the two untracked debug scripts in `apps/server/src/engine/` (`debug_cohere_usage.ts`, `debug_usage_check.ts`) if they are no longer needed. They use `require` in an ESM package and do not run.
+- Update README, ARCHITECTURE and TESTING for the direct-first flow.
+- Remove the two untracked debug scripts in `apps/server/src/engine/` (`debug_cohere_usage.ts`, `debug_usage_check.ts`). They use `require` in an ESM package and do not run.
 - Update `CHANGELOG.md`.
-- Exit: checks pass (`npm run typecheck`, `npm test`, `npm run build`) and docs match the code.
+- Exit: `npm run typecheck`, `npm test`, `npm run build` pass and docs match the code.
 
 ## Risks and limits
 
-- Providers do not publish all limits. Some rate limits are visible only in response headers. Probes are the only no-proxy way to see them.
-- A probe is a real request. It counts toward that provider's rate limit and can cost a few tokens. Keep the interval 15 minutes or more.
-- Admin keys (OpenAI, Anthropic, Kimi, OpenRouter management) have more access than normal keys. Store them encrypted as the current code already does; never show them in the browser.
-- Coding-plan seats (ChatGPT Plus, Claude Pro, web plans) have no API usage endpoint. Keep manual entry for them.
+- Providers do not publish all limits. RPM/TPM/RPD stay manual (or proxy-only) without a probe.
+- Admin keys (OpenAI, OpenRouter management) have more access than normal keys. They stay encrypted and are never shown in the browser.
+- Coding-plan seats with no API (ChatGPT Plus, Claude Pro, web plans) keep manual entry.
+- The proxy remains optional. The UI must not imply it is required.

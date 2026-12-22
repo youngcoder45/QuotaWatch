@@ -182,7 +182,9 @@ export default function Overview() {
               </div>
             </Link>
           ) : (
-            <div className="text-[12px] text-muted mt-1">No telemetry yet. Add a provider or send requests through the proxy.</div>
+            <div className="text-[12px] text-muted mt-1">
+              No telemetry yet. Add a provider key, or enter a manual value on a provider.
+            </div>
           )}
         </div>
         <div className="card p-3">
@@ -200,9 +202,104 @@ export default function Overview() {
         <div className="card p-3">
           <div className="panel-title">24h Est. Spend</div>
           <div className="mono text-[20px] mt-1">{fmtUsd(summary.spend24h, true)}</div>
-          <div className="text-[11px] text-muted mt-0.5">proxy-measured estimate</div>
+          <div className="text-[11px] text-muted mt-0.5">logged requests (proxy or direct)</div>
         </div>
       </div>
+
+      {/* All providers table */}
+      <section className="card">
+        <div className="px-4 py-2.5 border-b border-line flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="text-[13px] font-medium">All Providers</span>
+            <span className="badge border-line text-muted">{filtered.length}</span>
+          </div>
+          <span className="text-[11px] text-muted hidden sm:inline">
+            one row per provider: tightest limit, spend and data source. Proxy traffic is optional.
+          </span>
+        </div>
+        {filtered.length === 0 ? (
+          <div className="px-4 py-3 text-[12px] text-muted">No provider matches the current filters.</div>
+        ) : (
+          <div className="overflow-x-auto thin-scroll">
+            <table className="w-full text-[12px] border-collapse">
+              <thead>
+                <tr>
+                  <th className="th">Provider</th>
+                  <th className="th">Data source</th>
+                  <th className="th">Tightest limit</th>
+                  <th className="th">Used</th>
+                  <th className="th">ETA to 0</th>
+                  <th className="th">Reset in</th>
+                  <th className="th">24h spend</th>
+                  <th className="th">Risk</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filtered.map((account) => {
+                  const bucket = account.tightestBucket;
+                  const hasData = account.buckets.some(
+                    (b) => b.limit != null || b.used != null || b.remaining != null,
+                  );
+                  const sources = account.telemetrySources.length > 0 ? account.telemetrySources : ['MANUAL'];
+                  return (
+                    <tr key={account.id} className="hover:bg-panel-2">
+                      <td className="td">
+                        <Link to={`/providers/${account.id}`} className="hover:text-accent font-medium">
+                          {account.label}
+                        </Link>
+                        {account.demo && (
+                          <span className="ml-1.5">
+                            <DemoBadge />
+                          </span>
+                        )}
+                        {!hasData && (
+                          <div className="text-[10px] text-warn">
+                            No live data — add a key or enter a manual value
+                          </div>
+                        )}
+                      </td>
+                      <td className="td">
+                        <div className="flex flex-wrap gap-1">
+                          {sources.slice(0, 2).map((mode) => (
+                            <TelemetryBadge key={mode} mode={mode} />
+                          ))}
+                          {sources.length > 2 && (
+                            <span className="text-[10px] text-muted">+{sources.length - 2}</span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="td">{bucket ? bucket.label : '—'}</td>
+                      <td className="td mono">
+                        {bucket?.metrics.percentUsed != null
+                          ? `${bucket.metrics.percentUsed.toFixed(1)}%`
+                          : '—'}
+                      </td>
+                      <td className="td mono">
+                        {bucket?.metrics.etaSecondsToExhaustion != null && bucket.metrics.willExhaustBeforeReset
+                          ? fmtDuration(bucket.metrics.etaSecondsToExhaustion)
+                          : '—'}
+                      </td>
+                      <td className="td mono">
+                        {bucket ? fmtDuration(bucket.metrics.timeUntilResetSeconds) : '—'}
+                      </td>
+                      <td className="td mono">{fmtUsd(account.spend24h, true)}</td>
+                      <td className="td">
+                        {hasData ? (
+                          <RiskBadge level={account.riskLevel} />
+                        ) : (
+                          <Link to={`/providers/${account.id}`} className="text-accent hover:underline">
+                            Set up →
+                          </Link>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
 
       {/* Priority strip */}
       <section className="card">
@@ -322,8 +419,8 @@ export default function Overview() {
         <div className="card p-8 text-center">
           <div className="text-[14px] font-medium">No providers configured yet</div>
           <div className="text-[12px] text-muted mt-1 max-w-[520px] mx-auto">
-            Production startup is clean with zero fake numbers. Add a provider with its key or point a CLI at the
-            proxy. To preview the UI first, you can seed clearly badged DEMO data in Settings.
+            Production startup is clean with zero fake numbers. Add a provider with its API key. The proxy is optional.
+            To preview the UI first, you can seed clearly badged DEMO data in Settings.
           </div>
           <div className="flex items-center justify-center gap-2 mt-4">
             <Link to="/providers" className="btn btn-primary">

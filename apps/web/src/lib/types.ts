@@ -83,6 +83,7 @@ export interface AccountTelemetry {
   tightestBucket: BucketTelemetry | null;
   riskLevel: RiskLevel;
   telemetrySources: TelemetryMode[];
+  spend24h: number;
 }
 
 export interface PriorityItem {

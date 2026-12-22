@@ -1089,6 +1089,8 @@ export interface AccountTelemetry {
   tightestBucket: BucketTelemetry | null;
   riskLevel: RiskLevel;
   telemetrySources: TelemetryMode[];
+  /** Cost of requests logged for this account in the last 24h (proxy or direct). */
+  spend24h: number;
 }
 
 export interface TelemetrySnapshot {
@@ -1173,6 +1175,16 @@ export function buildTelemetry(db: Db): TelemetrySnapshot {
   const accountTelemetry: AccountTelemetry[] = [];
   const priority: TelemetrySnapshot['priority'] = [];
   let tightest: TelemetrySnapshot['summary']['tightest'] = null;
+
+  const sqlite = getSqlite();
+  const spendByAccount = new Map<string, number>();
+  const spendRows = sqlite
+    .prepare(
+      `SELECT account_id as accountId, COALESCE(SUM(cost_usd), 0) as spend
+       FROM request_logs WHERE created_at >= ? GROUP BY account_id`,
+    )
+    .all(now - 24 * 3600_000) as { accountId: string; spend: number }[];
+  for (const row of spendRows) spendByAccount.set(row.accountId, Number(row.spend) || 0);
 
   for (const account of accounts) {
     const adapter = getAdapter(account.adapterId);
@@ -1296,13 +1308,13 @@ export function buildTelemetry(db: Db): TelemetrySnapshot {
       tightestBucket,
       riskLevel,
       telemetrySources: sources as TelemetryMode[],
+      spend24h: Number((spendByAccount.get(account.id) ?? 0).toFixed(6)),
     });
   }
 
   priority.sort((a, b) => a.etaSecondsToExhaustion - b.etaSecondsToExhaustion);
 
   // 24h usage rollup.
-  const sqlite = getSqlite();
   const usage24 = sqlite
     .prepare(
       `SELECT COUNT(*) as requests,
