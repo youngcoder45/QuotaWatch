@@ -1,5 +1,6 @@
 import nodemailer from 'nodemailer';
 import type { AppSecrets, AppSettings } from '../lib/settings';
+import { assertSafeOutboundUrl, OutboundUrlError } from '../lib/outbound';
 
 export interface AlertMessage {
   eventId?: string;
@@ -120,6 +121,12 @@ export async function sendWebhook(settings: AppSettings, secrets: AppSecrets, al
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     return { ok: false, error: 'Webhook URL must be http(s)' };
   }
+  try {
+    await assertSafeOutboundUrl(url);
+  } catch (error: any) {
+    if (error instanceof OutboundUrlError) return { ok: false, error: `Webhook URL blocked: ${error.message}` };
+    return { ok: false, error: `Webhook URL blocked: ${String(error?.message || error)}` };
+  }
 
   const text = `[${alert.severity}] ${alert.title}\n${alert.body}`;
   let payload: Record<string, unknown>;
@@ -151,8 +158,12 @@ export async function sendWebhook(settings: AppSettings, secrets: AppSecrets, al
       method: 'POST',
       headers,
       body: JSON.stringify(payload),
+      redirect: 'manual',
       signal: AbortSignal.timeout(10_000),
     });
+    if (res.status >= 300 && res.status < 400) {
+      return { ok: false, error: 'Webhook redirects are not allowed' };
+    }
     if (!res.ok) {
       const body = await res.text();
       return { ok: false, error: `Webhook ${res.status}: ${body.slice(0, 300)}` };

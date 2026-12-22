@@ -40,7 +40,7 @@ const antigravity: ProviderAdapter = {
       type: 'boolean',
       default: false,
     },
-    { key: 'config.localConnectorToken', label: 'Local connector token (optional)', type: 'password', help: 'Shared secret sent by scripts/antigravity-sync.mjs.' },
+    { key: 'localConnectorToken', label: 'Local connector token (optional)', type: 'password', help: 'Shared secret sent by scripts/antigravity-sync.mjs. Stored encrypted, never returned to the browser.' },
     { key: 'config.aiCreditsOverage', label: 'Track AI credits overage', type: 'boolean', default: false },
   ],
   configFields: [],

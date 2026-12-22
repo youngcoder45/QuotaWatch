@@ -5,10 +5,16 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { loadEnv } from './lib/env';
+import {
+  installBodyParsers,
+  installErrorHandler,
+  installSecurityHooks,
+  isLoopbackIp,
+} from './lib/http';
 
 loadEnv();
 
-const { initDb, getDb, getSqlite, schema } = await import('./db');
+const { initDb, getDb, getSqlite, closeDb, schema } = await import('./db');
 const { ensureDefaults } = await import('./lib/defaults');
 const { registerAuthRoutes } = await import('./routes/auth');
 const { registerAccountRoutes } = await import('./routes/accounts');
@@ -22,6 +28,14 @@ const { loadSettings } = await import('./lib/settings');
 const { startBackground, stopBackground } = await import('./poller');
 const { bus } = await import('./lib/events');
 
+/** Parse QUOTAWATCH_TRUST_PROXY (false, true, comma-separated addresses/subnets). */
+function parseTrustProxy(): boolean | string[] {
+  const raw = (process.env.QUOTAWATCH_TRUST_PROXY || '').trim();
+  if (!raw || raw === 'false' || raw === '0') return false;
+  if (raw === 'true' || raw === '1') return true;
+  return raw.split(',').map((part) => part.trim()).filter(Boolean);
+}
+
 initDb();
 const db = getDb();
 ensureDefaults(db);
@@ -29,32 +43,29 @@ ensureDefaults(db);
 const app = Fastify({
   logger: false,
   bodyLimit: 50 * 1024 * 1024,
-  trustProxy: false,
+  trustProxy: parseTrustProxy(),
 });
 
 await app.register(cookie);
-app.removeContentTypeParser('application/json');
-app.removeContentTypeParser('text/plain');
-app.addContentTypeParser('*', { parseAs: 'buffer' }, (_req, body, done) => {
-  done(null, body);
-});
-
-app.setErrorHandler((error, _req, reply) => {
-  const status = (error as any).statusCode && (error as any).statusCode >= 400 ? (error as any).statusCode : 500;
-  if (status >= 500) {
-    // Never log request headers or body (they can contain API keys).
-    console.error('[server] request error:', String((error as any).message || error));
-  }
-  reply.code(status).send({ error: 'server_error', message: String((error as any).message || 'Request failed') });
-});
+installBodyParsers(app);
+installSecurityHooks(app);
+installErrorHandler(app);
 
 // Health check (no auth) for Docker and CLI checks.
-app.get('/api/health', async () => ({
-  ok: true,
-  name: 'quotawatch',
-  time: Date.now(),
-  sseClients: bus.count(),
-}));
+app.get('/api/health', async (_req, reply) => {
+  try {
+    getSqlite().prepare('SELECT 1').get();
+  } catch {
+    return reply.code(503).send({ ok: false, name: 'quotawatch', db: 'error', time: Date.now() });
+  }
+  return {
+    ok: true,
+    name: 'quotawatch',
+    db: 'ok',
+    time: Date.now(),
+    sseClients: bus.count(),
+  };
+});
 
 // Auth, CRUD, alerts, logs, settings, SSE.
 registerAuthRoutes(app, db);
@@ -64,7 +75,8 @@ registerLogRoutes(app, db);
 registerSettingsRoutes(app, db);
 registerStreamRoutes(app, db);
 
-// Universal logging proxy (no dashboard session required; CLIs call this with their own provider key or the stored key).
+// Universal logging proxy. Loopback clients work directly; remote clients need x-quotawatch-proxy-key
+// matching QUOTAWATCH_PROXY_TOKEN (see proxy/handler.ts).
 const proxyHandler = createProxyHandler({
   getAccountBySlug: (slug) =>
     db.select().from(schema.providerAccounts).where(eq(schema.providerAccounts.slug, slug)).get() || null,
@@ -80,7 +92,6 @@ const webDistCandidates = [
   process.env.QUOTAWATCH_WEB_DIST,
   resolve(cwd, 'apps/web/dist'),
   resolve(cwd, '../web/dist'),
-  resolve(cwd, '../../apps/web/dist'),
   resolve(cwd, '../../apps/web/dist'),
 ].filter((p): p is string => !!p);
 const webDist = webDistCandidates.find((p) => existsSync(resolve(p, 'index.html')));
@@ -113,10 +124,28 @@ startBackground();
 app.listen({ port, host }).then(() => {
   const { settings } = loadSettings(db);
   const bypass = settings.devBypass || process.env.QUOTAWATCH_DEV_BYPASS === 'true';
+  const exposed = !isLoopbackIp(host) && host !== '0.0.0.0' && host !== '::';
   console.log(`[quotawatch] server listening on http://${host}:${port}`);
   console.log(`[quotawatch] proxy base: http://${host}:${port}/proxy/<provider-slug>/...`);
   console.log(`[quotawatch] web UI: ${webDist ? 'served from ' + webDist : 'not built yet (npm run dev opens Vite on :5173)'}`);
-  console.log(`[quotawatch] local bypass: ${bypass ? 'ENABLED for 127.0.0.1' : 'disabled (log in or run first-time setup)'}`);
+  console.log(
+    `[quotawatch] local bypass: ${
+      bypass ? 'ENABLED for direct 127.0.0.1 requests only (forwarded requests never use it)' : 'disabled (log in or run first-time setup)'
+    }`,
+  );
+  if (exposed) {
+    if (bypass) {
+      console.warn('[quotawatch] WARNING: dev bypass is enabled while HOST is not loopback. Only direct loopback clients can use it.');
+    }
+    if (!process.env.QUOTAWATCH_PROXY_TOKEN) {
+      console.warn(
+        '[quotawatch] WARNING: HOST is not loopback and QUOTAWATCH_PROXY_TOKEN is not set. The /proxy/* routes reject non-loopback clients until you set it.',
+      );
+    }
+    if (process.env.QUOTAWATCH_COOKIE_SECURE !== 'true') {
+      console.warn('[quotawatch] WARNING: QUOTAWATCH_COOKIE_SECURE is not true. Set it when serving over HTTPS.');
+    }
+  }
 }).catch((error) => {
   console.error('[quotawatch] failed to start:', error);
   process.exit(1);
@@ -131,7 +160,18 @@ async function shutdown(signal: string): Promise<void> {
   } catch {
     /* ignore */
   }
+  try {
+    closeDb();
+  } catch {
+    /* ignore */
+  }
   process.exit(0);
 }
 process.on('SIGINT', () => void shutdown('SIGINT'));
 process.on('SIGTERM', () => void shutdown('SIGTERM'));
+process.on('unhandledRejection', (reason) => {
+  console.error('[quotawatch] unhandledRejection:', String((reason as any)?.message || reason));
+});
+process.on('uncaughtException', (error) => {
+  console.error('[quotawatch] uncaughtException:', String(error?.message || error));
+});

@@ -1,4 +1,6 @@
 import type Database from 'better-sqlite3';
+import { createBackup } from '../lib/backups';
+import { decryptJson, encryptJson } from '../crypto/vault';
 
 /** Schema creation SQL. Mirrors apps/server/src/db/schema.ts. Safe to run on every boot. */
 export const MIGRATION_SQL = `
@@ -6,6 +8,7 @@ CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
   username TEXT NOT NULL UNIQUE,
   password_hash TEXT NOT NULL,
+  session_epoch INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL
 );
 
@@ -129,6 +132,8 @@ CREATE TABLE IF NOT EXISTS alert_events (
   channels_sent_json TEXT NOT NULL DEFAULT '{}',
   acked_at INTEGER,
   silenced_until INTEGER,
+  deliver_after INTEGER,
+  resolved_by TEXT,
   created_at INTEGER NOT NULL,
   resolved_at INTEGER
 );
@@ -136,10 +141,116 @@ CREATE INDEX IF NOT EXISTS idx_alert_events_state ON alert_events (state);
 CREATE INDEX IF NOT EXISTS idx_alert_events_created ON alert_events (created_at);
 `;
 
-export function migrate(sqlite: Database.Database): void {
+const BASE_TABLES = [
+  'users',
+  'settings',
+  'provider_accounts',
+  'quota_buckets',
+  'request_logs',
+  'usage_snapshots',
+  'alert_rules',
+  'alert_events',
+];
+
+function hasTable(sqlite: Database.Database, name: string): boolean {
+  return !!sqlite.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name);
+}
+
+function hasColumn(sqlite: Database.Database, table: string, column: string): boolean {
+  if (!hasTable(sqlite, table)) return false;
+  const cols = sqlite.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+  return cols.some((c) => c.name === column);
+}
+
+function addColumnIfMissing(sqlite: Database.Database, table: string, column: string, definition: string): void {
+  if (!hasColumn(sqlite, table, column)) {
+    sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
+}
+
+/** Baseline: all 1.0.0 tables and indexes. */
+function migrateV1(sqlite: Database.Database): void {
+  sqlite.exec(MIGRATION_SQL);
+}
+
+/** v2: session epoch, alert resolve/delivery fields, hot-path indexes. */
+function migrateV2(sqlite: Database.Database): void {
+  addColumnIfMissing(sqlite, 'users', 'session_epoch', 'INTEGER NOT NULL DEFAULT 0');
+  addColumnIfMissing(sqlite, 'alert_events', 'resolved_by', 'TEXT');
+  addColumnIfMissing(sqlite, 'alert_events', 'deliver_after', 'INTEGER');
+  sqlite.exec(`
+    CREATE INDEX IF NOT EXISTS idx_alert_events_dedup ON alert_events (dedup_key, state);
+    CREATE INDEX IF NOT EXISTS idx_alert_events_account_created ON alert_events (account_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_usage_snapshots_account_ts ON usage_snapshots (account_id, ts);
+    CREATE INDEX IF NOT EXISTS idx_request_logs_created ON request_logs (created_at);
+  `);
+  // Move the Antigravity local connector token out of plain config into encrypted secrets.
+  try {
+    const rows = sqlite
+      .prepare("SELECT id, encrypted_secrets_json, config_json FROM provider_accounts WHERE adapter_id = 'antigravity'")
+      .all() as Array<{ id: string; encrypted_secrets_json: string | null; config_json: string }>;
+    for (const row of rows) {
+      let config: Record<string, any>;
+      try {
+        config = JSON.parse(row.config_json || '{}');
+      } catch {
+        continue;
+      }
+      const token = typeof config.localConnectorToken === 'string' ? config.localConnectorToken.trim() : '';
+      if (!token) continue;
+      const secrets = decryptJson<Record<string, string>>(row.encrypted_secrets_json);
+      if (!secrets.localConnectorToken) secrets.localConnectorToken = token;
+      delete config.localConnectorToken;
+      sqlite
+        .prepare('UPDATE provider_accounts SET encrypted_secrets_json = ?, config_json = ? WHERE id = ?')
+        .run(encryptJson(secrets), JSON.stringify(config), row.id);
+    }
+  } catch {
+    /* never block a migration on token cleanup */
+  }
+}
+
+export const LATEST_SCHEMA_VERSION = 2;
+
+export function schemaVersion(sqlite: Database.Database): number {
+  const row = sqlite.pragma('user_version', { simple: true }) as number;
+  return Number(row) || 0;
+}
+
+export interface MigrateResult {
+  from: number;
+  to: number;
+  backupPath: string | null;
+}
+
+export function migrate(sqlite: Database.Database): MigrateResult {
   sqlite.pragma('journal_mode = WAL');
   sqlite.pragma('foreign_keys = ON');
-  sqlite.exec(MIGRATION_SQL);
+  const from = schemaVersion(sqlite);
+  const hasDataTables = BASE_TABLES.some((name) => hasTable(sqlite, name));
+  if (from >= LATEST_SCHEMA_VERSION) {
+    return { from, to: from, backupPath: null };
+  }
+
+  // Upgrade path only: take a backup before changing an existing database.
+  let backupPath: string | null = null;
+  if (from > 0 || hasDataTables) {
+    try {
+      backupPath = createBackup(sqlite, `migrate-v${from}-to-v${LATEST_SCHEMA_VERSION}`);
+    } catch (error) {
+      // Never block the app on a backup failure, but report it.
+      // eslint-disable-next-line no-console
+      console.error('[migrate] pre-migration backup failed:', String((error as any)?.message || error));
+    }
+  }
+
+  const run = sqlite.transaction(() => {
+    if (from < 1) migrateV1(sqlite);
+    if (from < 2) migrateV2(sqlite);
+    sqlite.pragma(`user_version = ${LATEST_SCHEMA_VERSION}`);
+  });
+  run();
+  return { from, to: LATEST_SCHEMA_VERSION, backupPath };
 }
 
 // Allow `tsx src/db/migrate.ts` to run migrations directly.

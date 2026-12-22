@@ -143,6 +143,93 @@ export function maskedSecrets(db: Db): Record<string, string> {
   return out;
 }
 
+/** Keys in account config that may hold credentials. */
+export const SENSITIVE_CONFIG_KEY = /authorization|api[-_]?key|secret|password|token|credential/i;
+
+/** Return a deep copy of account config with token-like string values masked (safe for the browser and exports). */
+export function redactConfigForClient(config: unknown): Record<string, any> {
+  if (!config || typeof config !== 'object' || Array.isArray(config)) return {};
+  const out: Record<string, any> = {};
+  for (const [key, value] of Object.entries(config as Record<string, any>)) {
+    if (SENSITIVE_CONFIG_KEY.test(key) && typeof value === 'string' && value.trim() !== '') {
+      out[key] = maskSecret(value);
+    } else if (value && typeof value === 'object' && !Array.isArray(value)) {
+      out[key] = redactConfigForClient(value);
+    } else {
+      out[key] = value;
+    }
+  }
+  return out;
+}
+
+/** Mask a URL to scheme + host so tokens in the path or query are never exported. */
+export function redactUrl(url: string | null | undefined): string {
+  if (!url) return '';
+  try {
+    const parsed = new URL(url);
+    return `${parsed.protocol}//${parsed.host}/••••`;
+  } catch {
+    return '••••';
+  }
+}
+
+/** Settings safe to include in a redacted export. */
+export function redactedSettings(settings: AppSettings): AppSettings {
+  return {
+    ...settings,
+    devBypass: false,
+    quietHours: { ...settings.quietHours },
+    digest: { ...settings.digest, to: '' },
+    email: {
+      ...settings.email,
+      user: '',
+      from: '',
+      to: '',
+      resendFrom: '',
+    },
+    webhook: { ...settings.webhook, url: redactUrl(settings.webhook.url) },
+  };
+}
+
+/** Validate an editable price table. Throws on invalid entries. */
+export function sanitizePriceTable(raw: unknown): Record<string, ModelPrice> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new Error('priceTable must be an object keyed by model name.');
+  }
+  const out: Record<string, ModelPrice> = {};
+  const entries = Object.entries(raw as Record<string, unknown>);
+  if (entries.length > 1000) throw new Error('priceTable has too many entries (max 1000).');
+  for (const [key, value] of entries) {
+    if (!key.trim() || key.length > 120) throw new Error('priceTable entries need a model name (max 120 characters).');
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+      throw new Error(`Invalid price table entry "${key}": expected an object.`);
+    }
+    const entry = value as Record<string, unknown>;
+    const num = (field: string, required: boolean): number | undefined => {
+      const v = entry[field];
+      if (v === undefined || v === null) {
+        if (required) throw new Error(`Invalid price table entry "${key}": ${field} is required.`);
+        return undefined;
+      }
+      const n = typeof v === 'number' ? v : Number(v);
+      if (!Number.isFinite(n) || n < 0 || n > 1_000_000) {
+        throw new Error(`Invalid price table entry "${key}": ${field} must be a number between 0 and 1,000,000.`);
+      }
+      return n;
+    };
+    const price: ModelPrice = {
+      input: num('input', true)!,
+      output: num('output', true)!,
+    };
+    const cachedInput = num('cachedInput', false);
+    const cacheWrite = num('cacheWrite', false);
+    if (cachedInput !== undefined) price.cachedInput = cachedInput;
+    if (cacheWrite !== undefined) price.cacheWrite = cacheWrite;
+    out[key.trim().toLowerCase()] = price;
+  }
+  return out;
+}
+
 /** Remove secrets from older request logs / snapshots. */
 export function redactSensitive(value: unknown): unknown {
   if (!value || typeof value !== 'object') return value;

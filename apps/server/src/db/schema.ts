@@ -6,6 +6,7 @@ export const users = sqliteTable('users', {
   id: text('id').primaryKey(),
   username: text('username').notNull().unique(),
   passwordHash: text('password_hash').notNull(),
+  sessionEpoch: integer('session_epoch').notNull().default(0),
   createdAt: integer('created_at').notNull(),
 });
 
@@ -95,6 +96,7 @@ export const requestLogs = sqliteTable(
   (table) => [
     index('idx_request_logs_account_created').on(table.accountId, table.createdAt),
     index('idx_request_logs_model_created').on(table.model, table.createdAt),
+    index('idx_request_logs_created').on(table.createdAt),
   ],
 );
 
@@ -109,7 +111,10 @@ export const usageSnapshots = sqliteTable(
     remaining: real('remaining'),
     limitValue: real('limit_value'),
   },
-  (table) => [index('idx_usage_snapshots_bucket_ts').on(table.bucketId, table.ts)],
+  (table) => [
+    index('idx_usage_snapshots_bucket_ts').on(table.bucketId, table.ts),
+    index('idx_usage_snapshots_account_ts').on(table.accountId, table.ts),
+  ],
 );
 
 export const alertRules = sqliteTable('alert_rules', {
@@ -142,10 +147,17 @@ export const alertEvents = sqliteTable(
     channelsSentJson: text('channels_sent_json').notNull().default('{}'),
     ackedAt: integer('acked_at'),
     silencedUntil: integer('silenced_until'),
+    deliverAfter: integer('deliver_after'),
+    resolvedBy: text('resolved_by'),
     createdAt: integer('created_at').notNull(),
     resolvedAt: integer('resolved_at'),
   },
-  (table) => [index('idx_alert_events_state').on(table.state), index('idx_alert_events_created').on(table.createdAt)],
+  (table) => [
+    index('idx_alert_events_state').on(table.state),
+    index('idx_alert_events_created').on(table.createdAt),
+    index('idx_alert_events_dedup').on(table.dedupKey, table.state),
+    index('idx_alert_events_account_created').on(table.accountId, table.createdAt),
+  ],
 );
 
 export type UserRow = typeof users.$inferSelect;

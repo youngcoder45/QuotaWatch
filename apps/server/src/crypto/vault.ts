@@ -142,13 +142,15 @@ export function verifyPassword(password: string, stored: string): boolean {
 }
 
 /** Sign a small session token with HMAC-SHA256 using the master key. */
-export function signSession(payload: { uid: string; exp: number }): string {
+export function signSession(payload: { uid: string; exp: number; epoch?: number }): string {
   const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
   const sig = createHmac('sha256', loadMasterKey()).update(body).digest('base64url');
   return `${body}.${sig}`;
 }
 
-export function verifySession(token: string | undefined | null): { uid: string; exp: number } | null {
+export function verifySession(
+  token: string | undefined | null,
+): { uid: string; exp: number; epoch?: number } | null {
   if (!token) return null;
   const parts = token.split('.');
   if (parts.length !== 2) return null;
