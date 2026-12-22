@@ -65,7 +65,7 @@ If a provider is proxy-only and has no manual value, the UI must show a clear "n
 ### Phase 5 — Docs, tests, cleanup
 
 - Update README, ARCHITECTURE and TESTING for the direct-first flow.
-- Remove the two untracked debug scripts in `apps/server/src/engine/` (`debug_cohere_usage.ts`, `debug_usage_check.ts`). They use `require` in an ESM package and do not run.
+- Done on 2026-12-22: removed the two untracked debug scripts in `apps/server/src/engine/` (`debug_cohere_usage.ts`, `debug_usage_check.ts`). They used `require` in an ESM package and did not run.
 - Update `CHANGELOG.md`.
 - Exit: `npm run typecheck`, `npm test`, `npm run build` pass and docs match the code.
 
