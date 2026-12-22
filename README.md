@@ -26,6 +26,7 @@ One dashboard for all your AI providers. QuotaWatch reads provider usage, balanc
 - [docs/OPERATIONS.md](docs/OPERATIONS.md) — run, Docker, backup, upgrade and troubleshooting.
 - [docs/TESTING.md](docs/TESTING.md) — test coverage and the manual verification checklist.
 - [docs/ALL_IN_ONE_PLAN.md](docs/ALL_IN_ONE_PLAN.md) — direct-first dashboard plan, scope and provider matrix.
+- [implementation_plan.md](implementation_plan.md) — full plan: verified defects, improvements, new features and phased tasks.
 - [docs/AUDIT.md](docs/AUDIT.md) — known defects, risks and fixes found in the 1.0.0 review.
 - [docs/ROADMAP.md](docs/ROADMAP.md) — planned work in phases with exit criteria.
 - [SECURITY.md](SECURITY.md) — how to report vulnerabilities and how secrets are handled.
