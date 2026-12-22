@@ -422,85 +422,124 @@ function updateBucketRow(db: Db, row: QuotaBucketRow, patch: { used: number | nu
 export function refreshProxyBuckets(db: Db, onlyAccountIds?: string[], now = Date.now()): void {
   const accounts = db.select().from(schema.providerAccounts).all();
   const accountMap = new Map(accounts.map((a) => [a.id, a]));
-  const buckets = db.select().from(schema.quotaBuckets).all();
+  const allBuckets = db.select().from(schema.quotaBuckets).all();
+  const bucketsByAccount = new Map<string, QuotaBucketRow[]>();
+  for (const bucket of allBuckets) {
+    const list = bucketsByAccount.get(bucket.accountId);
+    if (list) list.push(bucket);
+    else bucketsByAccount.set(bucket.accountId, [bucket]);
+  }
+  // Gemini API project groups share request logs across accounts. Build the index once.
+  const groupIndex = new Map<string, string[]>();
+  for (const account of accounts) {
+    if (account.adapterId !== 'gemini_api' || !account.projectGroupId) continue;
+    const list = groupIndex.get(account.projectGroupId) ?? [];
+    list.push(account.id);
+    groupIndex.set(account.projectGroupId, list);
+  }
+  const idsFor = (account: ProviderAccountRow): string[] =>
+    account.adapterId === 'gemini_api' && account.projectGroupId
+      ? groupIndex.get(account.projectGroupId) ?? [account.id]
+      : [account.id];
 
-  for (const bucket of buckets) {
-    const account = accountMap.get(bucket.accountId);
-    if (!account) continue;
+  // One log query per log-source account set per refresh, reused by every bucket.
+  const logCache = new Map<string, { rows: LogLite[]; from: number }>();
+  const logsSince = (ids: string[], from: number, to: number): LogLite[] => {
+    if (ids.length === 0) return [];
+    const key = [...ids].sort().join(',');
+    const cached = logCache.get(key);
+    if (cached && cached.from <= from) return cached.rows.filter((r) => r.createdAt >= from && r.createdAt <= to);
+    const fetchFrom = cached ? Math.min(cached.from, from) : from;
+    const rows = queryLogs(db, ids, fetchFrom, now);
+    logCache.set(key, { rows, from: fetchFrom });
+    return rows.filter((r) => r.createdAt >= from && r.createdAt <= to);
+  };
+
+  for (const account of accounts) {
     if (account.demo === 1) continue; // demo data stays exactly as seeded
     if (onlyAccountIds && onlyAccountIds.length > 0 && !onlyAccountIds.includes(account.id)) continue;
-    if (bucket.manualOverride) continue;
+    const accountBuckets = bucketsByAccount.get(account.id);
+    if (!accountBuckets || accountBuckets.length === 0) continue;
     const adapterId = account.adapterId;
-    const meta = rawMetaOf(bucket);
-    const limit = bucket.limitValue;
+    const accountIds = idsFor(account);
 
-    // Cloudflare: max(GraphQL, local proxy estimate). Never wipe local tracking with an empty GraphQL array.
-    if (adapterId === 'cloudflare' && bucket.bucketKind === 'NEURONS') {
+    for (const bucket of accountBuckets) {
+      if (bucket.manualOverride) continue;
+      const meta = rawMetaOf(bucket);
+      const limit = bucket.limitValue;
+
+      // Cloudflare: max(GraphQL, local proxy estimate). Never wipe local tracking with an empty GraphQL array.
+      if (adapterId === 'cloudflare' && bucket.bucketKind === 'NEURONS') {
+        const bounds = windowStartFor(bucket, now);
+        const start = bounds?.start ?? Math.floor(now / 86_400_000) * 86_400_000;
+        const logs = logsSince(accountIds, start, now);
+        let local = 0;
+        for (const row of logs) local += row.neuronsEst || 0;
+        const graphqlEmpty = meta.graphqlEmpty === true;
+        const graphqlNeurons = typeof meta.graphqlNeurons === 'number' ? meta.graphqlNeurons : null;
+        let used: number | null;
+        if (graphqlEmpty) {
+          used = local > 0 ? local : graphqlNeurons ?? null;
+        } else {
+          used = Math.max(graphqlNeurons ?? 0, local);
+          if (used === 0 && graphqlNeurons == null) used = null;
+        }
+        const newMeta = {
+          ...meta,
+          localProxyEstimatedNeurons: local,
+          graphqlNeurons,
+          graphqlEmpty,
+          // Keep the explicit GraphQL error status; an empty array does not mean "delayed" when the API errored.
+          status: graphqlEmpty
+            ? meta.status === 'GRAPHQL_ERROR'
+              ? 'GRAPHQL_ERROR'
+              : 'GRAPHQL_EMPTY_OR_DELAYED'
+            : meta.status || 'OK',
+          displayFormula: 'max(graphqlNeurons, localProxyEstimatedNeurons)',
+        };
+        const remaining = used != null && limit != null ? Math.max(0, limit - used) : null;
+        if (used !== bucket.usedValue || remaining !== bucket.remainingValue || JSON.stringify(newMeta) !== bucket.rawMetadataJson) {
+          updateBucketRow(db, bucket, { used, remaining, resetAt: bounds?.resetAt ?? bucket.resetAt, rawMetadata: newMeta, updatedAt: now });
+        }
+        continue;
+      }
+
+      if (bucket.telemetrySource !== 'PROXY_METER') continue;
+
+      // Live concurrency from the in-memory tracker.
+      if (bucket.bucketKind === 'CONCURRENCY') {
+        const used = concurrency.getForPattern(account.id, bucket.modelPattern);
+        const remaining = limit != null ? Math.max(0, limit - used) : null;
+        if (used !== bucket.usedValue || remaining !== bucket.remainingValue) {
+          updateBucketRow(db, bucket, { used, remaining, resetAt: null, updatedAt: now });
+        }
+        continue;
+      }
+
       const bounds = windowStartFor(bucket, now);
-      const start = bounds?.start ?? Math.floor(now / 86_400_000) * 86_400_000;
-      const logs = queryLogs(db, projectAccountIds(db, account), start, now);
-      let local = 0;
-      for (const row of logs) local += row.neuronsEst || 0;
-      const graphqlEmpty = meta.graphqlEmpty === true;
-      const graphqlNeurons = typeof meta.graphqlNeurons === 'number' ? meta.graphqlNeurons : null;
-      let used: number | null;
-      if (graphqlEmpty) {
-        used = local > 0 ? local : graphqlNeurons ?? null;
-      } else {
-        used = Math.max(graphqlNeurons ?? 0, local);
-        if (used === 0 && graphqlNeurons == null) used = null;
-      }
-      const newMeta = {
-        ...meta,
-        localProxyEstimatedNeurons: local,
-        graphqlNeurons,
-        graphqlEmpty,
-        status: graphqlEmpty ? 'GRAPHQL_EMPTY_OR_DELAYED' : meta.status || 'OK',
-        displayFormula: 'max(graphqlNeurons, localProxyEstimatedNeurons)',
-      };
-      const remaining = used != null && limit != null ? Math.max(0, limit - used) : null;
-      if (used !== bucket.usedValue || remaining !== bucket.remainingValue || JSON.stringify(newMeta) !== bucket.rawMetadataJson) {
-        updateBucketRow(db, bucket, { used, remaining, resetAt: bounds?.resetAt ?? bucket.resetAt, rawMetadata: newMeta, updatedAt: now });
-      }
-      continue;
-    }
+      if (!bounds) continue; // manual window: values are user-managed
+      const logs = logsSince(accountIds, bounds.start, now).filter((row) =>
+        modelMatches(bucket.modelPattern, row.model || ''),
+      );
+      const used = consumptionForRows(logs, bucket, adapterId);
 
-    if (bucket.telemetrySource !== 'PROXY_METER') continue;
-
-    // Live concurrency from the in-memory tracker.
-    if (bucket.bucketKind === 'CONCURRENCY') {
-      const used = concurrency.getForPattern(account.id, bucket.modelPattern);
+      // Rolling windows: resetAt tracks the oldest activity still inside the window.
+      let resetAt = bounds.resetAt;
+      const ms = windowMs(bucket.windowKind as WindowKind);
+      if (ms != null) {
+        const oldest = logs.length > 0 ? logs[0].createdAt : null;
+        if (oldest != null) resetAt = oldest + ms;
+        else resetAt = now + ms;
+      }
       const remaining = limit != null ? Math.max(0, limit - used) : null;
-      if (used !== bucket.usedValue || remaining !== bucket.remainingValue) {
-        updateBucketRow(db, bucket, { used, remaining, resetAt: null, updatedAt: now });
+
+      if (
+        used !== bucket.usedValue ||
+        remaining !== bucket.remainingValue ||
+        Math.abs((resetAt ?? 0) - (bucket.resetAt ?? 0)) > 1000
+      ) {
+        updateBucketRow(db, bucket, { used, remaining, resetAt, updatedAt: now, confidence: 'high' });
       }
-      continue;
-    }
-
-    const bounds = windowStartFor(bucket, now);
-    if (!bounds) continue; // manual window: values are user-managed
-    const accountIds = projectAccountIds(db, account);
-    const logs = queryLogs(db, accountIds, bounds.start, now).filter((row) =>
-      modelMatches(bucket.modelPattern, row.model || ''),
-    );
-    const used = consumptionForRows(logs, bucket, adapterId);
-
-    // Rolling windows: resetAt tracks the oldest activity still inside the window.
-    let resetAt = bounds.resetAt;
-    const ms = windowMs(bucket.windowKind as WindowKind);
-    if (ms != null) {
-      const oldest = logs.length > 0 ? logs[0].createdAt : null;
-      if (oldest != null) resetAt = oldest + ms;
-      else resetAt = now + ms;
-    }
-    const remaining = limit != null ? Math.max(0, limit - used) : null;
-
-    if (
-      used !== bucket.usedValue ||
-      remaining !== bucket.remainingValue ||
-      Math.abs((resetAt ?? 0) - (bucket.resetAt ?? 0)) > 1000
-    ) {
-      updateBucketRow(db, bucket, { used, remaining, resetAt, updatedAt: now, confidence: 'high' });
     }
   }
 }
@@ -509,36 +548,57 @@ export function refreshProxyBuckets(db: Db, onlyAccountIds?: string[], now = Dat
 // Metrics
 // ---------------------------------------------------------------------------
 
+const FIXED_WINDOW_KINDS = new Set(['fixed_daily_utc', 'fixed_daily_pt', 'weekly_monday_utc', 'monthly_cycle_day']);
+
+/** Earliest moment the burn-rate window may include: never before the current fixed window started. */
+function burnWindowFloor(bucket: QuotaBucketRow, now: number, windowMsValue: number): number {
+  if (FIXED_WINDOW_KINDS.has(bucket.windowKind)) {
+    const bounds = windowStartFor(bucket, now);
+    if (bounds) return Math.max(now - windowMsValue, bounds.start);
+  }
+  return now - windowMsValue;
+}
+
 function rateFromLogs(db: Db, account: ProviderAccountRow, bucket: QuotaBucketRow, windowMsValue: number, now: number): number {
   if (bucket.bucketKind === 'CONCURRENCY') return 0;
   if (bucket.modelPattern.startsWith('@')) return 0;
-  const logs = queryLogs(db, projectAccountIds(db, account), now - windowMsValue, now).filter((row) =>
+  const from = burnWindowFloor(bucket, now, windowMsValue);
+  const elapsedMin = (now - from) / 60_000;
+  if (elapsedMin <= 0) return 0;
+  const logs = queryLogs(db, projectAccountIds(db, account), from, now).filter((row) =>
     modelMatches(bucket.modelPattern, row.model || ''),
   );
   if (logs.length === 0) return 0;
   const consumed = consumptionForRows(logs, bucket, account.adapterId);
-  return consumed / (windowMsValue / 60_000);
+  return consumed / elapsedMin;
 }
 
 function ratesForBucket(db: Db, account: ProviderAccountRow, bucket: QuotaBucketRow, now: number): { burn5m: number; burn30m: number } {
   if (bucket.bucketKind === 'CONCURRENCY' || bucket.modelPattern.startsWith('@')) return { burn5m: 0, burn30m: 0 };
   const sqlite = getSqlite();
+  const fixedFloor = FIXED_WINDOW_KINDS.has(bucket.windowKind) ? windowStartFor(bucket, now)?.start ?? null : null;
+  const snapsFrom = fixedFloor != null ? Math.max(now - 30 * 60_000, fixedFloor) : now - 30 * 60_000;
   const snaps = sqlite
     .prepare('SELECT ts, used, remaining FROM usage_snapshots WHERE bucket_id = ? AND ts >= ? AND ts <= ? ORDER BY ts ASC')
-    .all(bucket.id, now - 30 * 60_000, now) as { ts: number; used: number | null; remaining: number | null }[];
+    .all(bucket.id, snapsFrom, now) as { ts: number; used: number | null; remaining: number | null }[];
   const useRemaining = bucket.limitValue == null;
   const fromSnaps = (window: number): number | null => {
-    const pts = snaps.filter((s) => s.ts >= now - window);
+    const floor = burnWindowFloor(bucket, now, window);
+    const pts = snaps.filter((s) => s.ts >= floor);
     if (pts.length < 2) return null;
     const first = pts[0];
     const last = pts[pts.length - 1];
     const minutes = (last.ts - first.ts) / 60_000;
     if (minutes <= 0) return null;
     if (!useRemaining && first.used != null && last.used != null) {
-      return Math.max(0, (last.used - first.used) / minutes);
+      const delta = last.used - first.used;
+      if (delta < 0) return null; // usage fell (reset): fall back to logs
+      return delta / minutes;
     }
     if (first.remaining != null && last.remaining != null) {
-      return Math.max(0, (first.remaining - last.remaining) / minutes);
+      const delta = first.remaining - last.remaining;
+      if (delta < 0) return null;
+      return Math.max(0, delta / minutes);
     }
     return null;
   };
@@ -638,51 +698,81 @@ export interface RaiseAlertInput {
   now?: number;
 }
 
-/** Create an alert event with cooldown + dedup, dispatch channels and emit SSE. */
-export async function raiseAlert(db: Db, input: RaiseAlertInput): Promise<string | null> {
-  const now = input.now ?? Date.now();
-  const existingActive = db
-    .select()
-    .from(schema.alertEvents)
-    .all()
-    .filter((e) => e.state === 'FIRING' && e.dedupKey === input.dedupKey);
-  if (existingActive.length > 0) return existingActive[0].id;
+export interface RaiseAlertContext {
+  settings?: AppSettings;
+  secrets?: AppSecrets;
+}
 
-  const { settings, secrets } = loadSettings(db);
+/** Create an alert event with cooldown + dedup, dispatch channels and emit SSE. */
+export async function raiseAlert(
+  db: Db,
+  input: RaiseAlertInput,
+  ctx: RaiseAlertContext = {},
+): Promise<string | null> {
+  const now = input.now ?? Date.now();
+  const sqlite = getSqlite();
+  const existingActive = sqlite
+    .prepare("SELECT id FROM alert_events WHERE state = 'FIRING' AND dedup_key = ? ORDER BY created_at DESC LIMIT 1")
+    .get(input.dedupKey) as { id: string } | undefined;
+  if (existingActive) return existingActive.id;
+
+  const latest = sqlite
+    .prepare(
+      `SELECT id, state, created_at as createdAt, silenced_until as silencedUntil, resolved_by as resolvedBy
+       FROM alert_events WHERE dedup_key = ? ORDER BY created_at DESC LIMIT 1`,
+    )
+    .get(input.dedupKey) as
+    | { id: string; state: string; createdAt: number; silencedUntil: number | null; resolvedBy: string | null }
+    | undefined;
+  if (latest) {
+    // Snoozed events stay quiet until the snooze ends.
+    if (latest.silencedUntil != null && latest.silencedUntil > now) return null;
+    // A manual resolve holds while the condition stays true; clearing the condition re-arms it.
+    if (latest.state === 'RESOLVED' && latest.resolvedBy === 'manual') return null;
+  }
+
+  let settings: AppSettings;
+  let secrets: AppSecrets;
+  if (ctx.settings || ctx.secrets) {
+    const loaded = loadSettings(db);
+    settings = ctx.settings ?? loaded.settings;
+    secrets = ctx.secrets ?? loaded.secrets;
+  } else {
+    const loaded = loadSettings(db);
+    settings = loaded.settings;
+    secrets = loaded.secrets;
+  }
   const cooldownMs = Math.max(1, Number(settings.cooldownMinutes) || 30) * 60_000;
-  const previous = db
-    .select()
-    .from(schema.alertEvents)
-    .all()
-    .filter((e) => e.dedupKey === input.dedupKey)
-    .sort((a, b) => b.createdAt - a.createdAt)[0];
-  if (previous && now - previous.createdAt < cooldownMs) return null;
+  if (latest && now - latest.createdAt < cooldownMs) return null;
 
   const quiet = inQuietHours(now, settings.quietHours) && input.severity !== 'CRITICAL';
+  const deliverAfter = quiet ? quietHoursEnd(now, settings.quietHours) : null;
   const id = randomUUID();
-  db.insert(schema.alertEvents)
-    .values({
+  sqlite
+    .prepare(
+      `INSERT INTO alert_events (id, dedup_key, rule_id, account_id, bucket_id, severity, state, rule_type, title, body,
+        channels_sent_json, acked_at, silenced_until, deliver_after, resolved_by, created_at, resolved_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'FIRING', ?, ?, ?, ?, NULL, NULL, ?, NULL, ?, NULL)`,
+    )
+    .run(
       id,
-      dedupKey: input.dedupKey,
-      ruleId: input.ruleId ?? null,
-      accountId: input.accountId ?? null,
-      bucketId: input.bucketId ?? null,
-      severity: input.severity,
-      state: 'FIRING',
-      ruleType: input.ruleType,
-      title: input.title,
-      body: input.body,
-      channelsSentJson: '{}',
-      ackedAt: null,
-      silencedUntil: null,
-      createdAt: now,
-      resolvedAt: null,
-    })
-    .run();
+      input.dedupKey,
+      input.ruleId ?? null,
+      input.accountId ?? null,
+      input.bucketId ?? null,
+      input.severity,
+      input.ruleType,
+      input.title,
+      input.body,
+      '{}',
+      deliverAfter,
+      now,
+    );
 
   let channels: Record<string, any> = {};
   if (quiet) {
-    channels = { queued: true, quietHours: true, browser: null };
+    // Queued: flushed by flushQueuedAlerts() when quiet hours end.
+    channels = { queued: true, quietHours: true, deliverAfter, browser: null, flushAttempts: 0 };
   } else {
     const result = await dispatchAlert(
       settings,
@@ -720,26 +810,21 @@ export async function raiseAlert(db: Db, input: RaiseAlertInput): Promise<string
     });
   }
 
-  db.update(schema.alertEvents)
-    .set({ channelsSentJson: JSON.stringify(channels) })
-    .where(eq(schema.alertEvents.id, id))
-    .run();
+  sqlite.prepare('UPDATE alert_events SET channels_sent_json = ? WHERE id = ?').run(JSON.stringify(channels), id);
   return id;
 }
 
 /** Resolve active events for a dedup key (auto-resolution with hysteresis). */
 export function resolveAlert(db: Db, dedupKey: string, now = Date.now()): boolean {
-  const active = db
-    .select()
-    .from(schema.alertEvents)
-    .all()
-    .filter((e) => e.state === 'FIRING' && e.dedupKey === dedupKey);
+  const sqlite = getSqlite();
+  const active = sqlite
+    .prepare("SELECT * FROM alert_events WHERE state = 'FIRING' AND dedup_key = ?")
+    .all(dedupKey) as AlertEventRow[];
   if (active.length === 0) return false;
   for (const event of active) {
-    db.update(schema.alertEvents)
-      .set({ state: 'RESOLVED', resolvedAt: now })
-      .where(eq(schema.alertEvents.id, event.id))
-      .run();
+    sqlite
+      .prepare("UPDATE alert_events SET state = 'RESOLVED', resolved_at = ?, resolved_by = 'auto' WHERE id = ?")
+      .run(now, event.id);
     bus.emit('alert_resolved', {
       id: event.id,
       dedupKey,
@@ -750,6 +835,107 @@ export function resolveAlert(db: Db, dedupKey: string, now = Date.now()): boolea
     });
   }
   return true;
+}
+
+/** Re-arm a manually resolved dedup key once its condition is no longer true. */
+export function clearManualResolve(db: Db, dedupKey: string): void {
+  getSqlite()
+    .prepare("UPDATE alert_events SET resolved_by = 'cleared' WHERE dedup_key = ? AND state = 'RESOLVED' AND resolved_by = 'manual'")
+    .run(dedupKey);
+}
+
+/** Deliver alerts that were queued during quiet hours. Returns the number delivered now. */
+export async function flushQueuedAlerts(db: Db, now = Date.now()): Promise<number> {
+  const sqlite = getSqlite();
+  const due = sqlite
+    .prepare(
+      "SELECT * FROM alert_events WHERE state = 'FIRING' AND deliver_after IS NOT NULL AND deliver_after <= ? ORDER BY deliver_after ASC LIMIT 50",
+    )
+    .all(now) as AlertEventRow[];
+  if (due.length === 0) return 0;
+  const { settings, secrets } = loadSettings(db);
+  let delivered = 0;
+  for (const event of due) {
+    let channels = parseJson<Record<string, any>>(event.channelsSentJson, {});
+    if (event.silencedUntil != null && event.silencedUntil > now) {
+      sqlite.prepare('UPDATE alert_events SET deliver_after = ? WHERE id = ?').run(event.silencedUntil, event.id);
+      continue;
+    }
+    const result = await dispatchAlert(settings, secrets, {
+      eventId: event.id,
+      title: event.title,
+      body: event.body,
+      severity: event.severity,
+      ruleType: event.ruleType,
+      accountId: event.accountId,
+      bucketId: event.bucketId,
+      createdAt: event.createdAt,
+    });
+    const emailOk = result.email ? result.email.ok : null;
+    const webhookOk = result.webhook ? result.webhook.ok : null;
+    const failed = emailOk === false || webhookOk === false;
+    const channelStatus = {
+      email: emailOk == null ? channels.email ?? null : emailOk ? 'sent' : `failed: ${result.email?.error || 'unknown'}`,
+      webhook: webhookOk == null ? channels.webhook ?? null : webhookOk ? 'sent' : `failed: ${result.webhook?.error || 'unknown'}`,
+    };
+    if (failed) {
+      const attempts = Number(channels.flushAttempts || 0) + 1;
+      const retryAt = now + Math.min(3600_000, 5 * 60_000 * 2 ** Math.min(attempts - 1, 6));
+      const updated = {
+        ...channels,
+        ...channelStatus,
+        queued: attempts < 5,
+        quietHours: false,
+        gaveUp: attempts >= 5,
+        flushAttempts: attempts,
+        lastAttemptAt: now,
+      };
+      sqlite
+        .prepare('UPDATE alert_events SET deliver_after = ?, channels_sent_json = ? WHERE id = ?')
+        .run(attempts < 5 ? retryAt : null, JSON.stringify(updated), event.id);
+      continue;
+    }
+    channels = {
+      ...channels,
+      ...channelStatus,
+      queued: false,
+      quietHours: false,
+      browser: 'sse',
+      deliveredAt: now,
+    };
+    sqlite
+      .prepare('UPDATE alert_events SET deliver_after = NULL, channels_sent_json = ? WHERE id = ?')
+      .run(JSON.stringify(channels), event.id);
+    bus.emit('alert', {
+      id: event.id,
+      dedupKey: event.dedupKey,
+      ruleId: event.ruleId,
+      accountId: event.accountId,
+      bucketId: event.bucketId,
+      severity: event.severity,
+      state: event.state,
+      ruleType: event.ruleType,
+      title: event.title,
+      body: event.body,
+      channelsSent: channels,
+      createdAt: event.createdAt,
+    });
+    delivered += 1;
+  }
+  return delivered;
+}
+
+/** Resolve poller health alerts after a successful poll and allow future failures to fire again. */
+export function resolvePollerProblems(db: Db, accountId: string, now = Date.now()): void {
+  const combos: Array<['auth_error' | 'stale_poller', string]> = [
+    ['auth_error', 'CRITICAL'],
+    ['stale_poller', 'WARNING'],
+  ];
+  for (const [kind, severity] of combos) {
+    const key = `account:${accountId}:${kind}:${severity}`;
+    resolveAlert(db, key, now);
+    clearManualResolve(db, key);
+  }
 }
 
 function pickThresholdRules(rules: AlertRuleLite[], accountId: string, bucketId: string): AlertRuleLite[] {
@@ -784,17 +970,32 @@ export async function evaluateAlerts(db: Db, now = Date.now()): Promise<void> {
   const ruleRows = db.select().from(schema.alertRules).all();
   const rules: AlertRuleLite[] = ruleRows.map((row) => ({ row, config: parseJson<Record<string, any>>(row.configJson, {}) }));
   if (rules.length === 0) return;
-  const accountMap = new Map(accounts.map((a) => [a.id, a]));
+  const rulesByType = new Map<string, AlertRuleLite[]>();
+  for (const rule of rules) {
+    if (rule.row.enabled !== 1) continue;
+    const list = rulesByType.get(rule.row.ruleType) ?? [];
+    list.push(rule);
+    rulesByType.set(rule.row.ruleType, list);
+  }
+  const rulesOf = (type: string): AlertRuleLite[] => rulesByType.get(type) ?? [];
+  const bucketsByAccount = new Map<string, QuotaBucketRow[]>();
+  for (const bucket of buckets) {
+    const list = bucketsByAccount.get(bucket.accountId);
+    if (list) list.push(bucket);
+    else bucketsByAccount.set(bucket.accountId, [bucket]);
+  }
+  const loaded = loadSettings(db);
+  const alertCtx: RaiseAlertContext = { settings: loaded.settings, secrets: loaded.secrets };
 
   for (const account of accounts) {
     if (!account.isEnabled) continue;
-    const accountBuckets = buckets.filter((b) => b.accountId === account.id);
+    const accountBuckets = bucketsByAccount.get(account.id) ?? [];
     for (const bucket of accountBuckets) {
       const metrics = computeMetricsForBucket(db, account, bucket, now);
       const label = bucketLabel(bucket);
 
       // Threshold rules (75 / 90 / 98 by default) with hysteresis auto-resolve.
-      const thresholds = pickThresholdRules(rules, account.id, bucket.id);
+      const thresholds = pickThresholdRules(rulesOf('threshold'), account.id, bucket.id);
       for (const rule of thresholds) {
         const threshold = rule.row.threshold;
         if (threshold == null) continue;
@@ -813,14 +1014,15 @@ export async function evaluateAlerts(db: Db, now = Date.now()): Promise<void> {
             title: `${account.label}: ${label} at ${Math.round(pct!)}%`,
             body: `${label} is at ${pct!.toFixed(1)}% (${formatNumber(metrics.used)} used / ${formatNumber(metrics.limit)} limit, ${formatNumber(metrics.remaining)} remaining).\nTelemetry: ${bucket.telemetrySource}. Resets in ${formatDuration(metrics.timeUntilResetSeconds)}.`,
             now,
-          });
+          }, alertCtx);
         } else if (pct != null && shouldAutoResolve(threshold, pct)) {
           resolveAlert(db, key, now);
+          clearManualResolve(db, key);
         }
       }
 
       // Projected exhaustion warning.
-      const projected = applicableRules(rules, 'projected_exhaustion', account.id, bucket.id)[0];
+      const projected = applicableRules(rulesOf('projected_exhaustion'), 'projected_exhaustion', account.id, bucket.id)[0];
       if (projected) {
         const severity = projected.row.severity;
         const key = cooldownKey(account.id, bucket.id, 'projected_exhaustion', severity);
@@ -837,15 +1039,16 @@ export async function evaluateAlerts(db: Db, now = Date.now()): Promise<void> {
             title: `Projected exhaustion: ${account.label} · ${label}`,
             body: `At the current rate, ${label} hits 0 in ${eta} — reset is in ${reset}. Burn rate: ${(metrics.burnRatePerMin ?? 0).toFixed(2)} ${bucket.unit}/min.`,
             now,
-          });
+          }, alertCtx);
         } else {
           resolveAlert(db, key, now);
+          clearManualResolve(db, key);
         }
       }
     }
 
     // Sudden 429 spike (account level).
-    const spikeRule = applicableRules(rules, 'rate_limit_spike', account.id, '').sort(
+    const spikeRule = applicableRules(rulesOf('rate_limit_spike'), 'rate_limit_spike', account.id, '').sort(
       (a, b) => scopeRank(b.row, account.id, '') - scopeRank(a.row, account.id, ''),
     )[0];
     if (spikeRule) {
@@ -867,14 +1070,15 @@ export async function evaluateAlerts(db: Db, now = Date.now()): Promise<void> {
           title: `429 spike on ${account.label}`,
           body: `${errors429} rate-limit responses out of ${logs.length} requests in the last 5 minutes.`,
           now,
-        });
+        }, alertCtx);
       } else {
         resolveAlert(db, key, now);
+        clearManualResolve(db, key);
       }
     }
 
     // Cache hit rate drop (Anthropic / OpenAI / DeepSeek cache-capable providers).
-    const cacheRule = applicableRules(rules, 'cache_hit_drop', account.id, '')[0];
+    const cacheRule = applicableRules(rulesOf('cache_hit_drop'), 'cache_hit_drop', account.id, '')[0];
     if (cacheRule) {
       const current = cacheHitStats(db, account.id, now - 3600_000, now);
       const baseline = cacheHitStats(db, account.id, now - 25 * 3600_000, now - 3600_000);
@@ -898,9 +1102,12 @@ export async function evaluateAlerts(db: Db, now = Date.now()): Promise<void> {
           title: `Cache hit rate drop on ${account.label}`,
           body: `Cache hit rate fell from ${(baseline.rate * 100).toFixed(1)}% (previous 24h) to ${(current.rate * 100).toFixed(1)}% in the last hour.`,
           now,
-        });
+        }, alertCtx);
       } else if (!dropping && current.rate >= baseline.rate * 0.8) {
         resolveAlert(db, key, now);
+        clearManualResolve(db, key);
+      } else if (!dropping) {
+        clearManualResolve(db, key);
       }
     }
   }

@@ -7,11 +7,13 @@ import {
   accountRowToLike,
   applySnapshot,
   evaluateAlerts,
+  flushQueuedAlerts,
   notifyTelemetryDirty,
   pruneOldData,
   recordSnapshots,
   refreshProxyBuckets,
   reportPollerProblem,
+  resolvePollerProblems,
   runDigestIfDue,
 } from '../engine/monitor';
 import { getPollerState, pollingControl, resetPollerState } from '../lib/runtimeState';
@@ -80,6 +82,12 @@ export async function pollAccount(
     state.failures = 0;
     state.stale = false;
     state.nextPollAt = now + jitter((account.pollIntervalSec || 300) * 1000);
+    try {
+      // Recovery clears auth_error / stale_poller alerts and re-arms them for the future.
+      resolvePollerProblems(db, account.id, now);
+    } catch {
+      /* alerting must not break polling */
+    }
     notifyTelemetryDirty();
     return { ok: true, snapshots: applied };
   } catch (error: any) {
@@ -160,6 +168,11 @@ async function engineTick(): Promise<void> {
   }
   try {
     await evaluateAlerts(db, now);
+  } catch {
+    /* ignore */
+  }
+  try {
+    await flushQueuedAlerts(db, now);
   } catch {
     /* ignore */
   }
