@@ -1,0 +1,33 @@
+services:
+  quotawatch:
+    build: .
+    image: quotawatch:local
+    container_name: quotawatch
+    restart: unless-stopped
+    ports:
+      # Bound to localhost by default. For LAN access, change to "4100:4100"
+      # and turn the dev bypass OFF (set QUOTAWATCH_DEV_BYPASS=false or unset it)
+      # and create an owner password in Settings.
+      - "127.0.0.1:4100:4100"
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: "4100"
+      QUOTAWATCH_DB_PATH: /data/quotawatch.db
+      QUOTAWATCH_DATA_DIR: /data
+      QUOTAWATCH_WEB_DIST: /app/apps/web/dist
+      # Keep the bypass off in containers unless you only publish on 127.0.0.1 and want it on.
+      QUOTAWATCH_DEV_BYPASS: "false"
+    volumes:
+      - quotawatch-data:/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4100/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+volumes:
+  quotawatch-data:

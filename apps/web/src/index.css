@@ -1,0 +1,108 @@
+@import "tailwindcss";
+
+@theme {
+  --color-canvas: #0d1117;
+  --color-panel: #161b22;
+  --color-panel-2: #1c2128;
+  --color-line: #30363d;
+  --color-line-soft: #21262d;
+  --color-fg: #e6edf3;
+  --color-muted: #8b949e;
+  --color-accent: #58a6ff;
+  --color-ok: #2ea043;
+  --color-warn: #d29922;
+  --color-crit: #f85149;
+  --color-unknown: #6e7681;
+  --font-sans: "Roboto", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "Noto Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    min-height: 100%;
+  }
+  body {
+    background: var(--color-canvas);
+    color: var(--color-fg);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+  }
+  * {
+    border-color: var(--color-line);
+  }
+  ::selection {
+    background: #1f6feb;
+    color: #ffffff;
+  }
+  input,
+  select,
+  textarea,
+  button {
+    font: inherit;
+  }
+  a {
+    color: inherit;
+  }
+}
+
+@layer components {
+  .card {
+    @apply bg-panel border border-line rounded-[4px];
+  }
+  .btn {
+    @apply inline-flex items-center justify-center gap-1.5 px-3 py-1.5 border border-line bg-panel-2 text-fg rounded-[4px] text-[12px] font-medium hover:bg-[#262c36] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap;
+  }
+  .btn-primary {
+    @apply bg-[#1f6feb] border-[#1f6feb] text-white hover:bg-[#388bfd];
+  }
+  .btn-danger {
+    @apply border-crit text-crit hover:bg-[#2d1517];
+  }
+  .btn-ghost {
+    @apply border-transparent bg-transparent hover:bg-panel-2;
+  }
+  .btn-sm {
+    @apply px-2 py-1 text-[11px];
+  }
+  .input {
+    @apply w-full bg-canvas border border-line rounded-[4px] px-2.5 py-1.5 text-[13px] text-fg placeholder:text-muted focus:outline-none focus:border-accent;
+  }
+  .label {
+    @apply block text-[11px] uppercase tracking-wider text-muted mb-1;
+  }
+  .badge {
+    @apply inline-flex items-center gap-1 px-1.5 py-0.5 border rounded-[3px] text-[10px] font-medium uppercase tracking-wide leading-none whitespace-nowrap;
+  }
+  .link {
+    @apply text-accent hover:underline cursor-pointer;
+  }
+  .th {
+    @apply text-left text-[11px] uppercase tracking-wider text-muted font-medium px-3 py-2 border-b border-line whitespace-nowrap;
+  }
+  .td {
+    @apply px-3 py-2 border-b border-line-soft align-top;
+  }
+  .mono {
+    @apply font-mono tabular-nums;
+  }
+  .panel-title {
+    @apply text-[12px] uppercase tracking-wider text-muted font-medium;
+  }
+}
+
+/* Thin, flat scrollbars for code/log panes. */
+.thin-scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.thin-scroll::-webkit-scrollbar-thumb {
+  background: #30363d;
+  border-radius: 0;
+}
+.thin-scroll::-webkit-scrollbar-track {
+  background: #0d1117;
+}

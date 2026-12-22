@@ -1,0 +1,1479 @@
+import { randomUUID } from 'node:crypto';
+import { eq } from 'drizzle-orm';
+import type { Db } from '../db';
+import { getDb, getSqlite, schema } from '../db';
+import type { AlertEventRow, AlertRuleRow, ProviderAccountRow, QuotaBucketRow } from '../db/schema';
+import { getAdapter, getPresetsForAccount } from '../providers/registry';
+import type {
+  AccountLike,
+  BucketKind,
+  NormalizedSnapshot,
+  ParsedLimitSignal,
+  ProviderAdapter,
+  ResetRule,
+  TelemetryMode,
+  UsageNumbers,
+  WindowKind,
+} from '../providers/types';
+import { computeBucketMetrics, RISK_ORDER, type BucketMetrics, type RiskLevel } from './predictor';
+import {
+  currentMonthlyCycleStart,
+  formatDuration,
+  nextMidnightInZone,
+  nextMonthlyCycleReset,
+  nextMondayUtc,
+  nextResetAt,
+  nextUtcMidnight,
+  windowMs,
+  zonedDateParts,
+  zonedTimeToUtc,
+} from './windows';
+import { cooldownKey, inQuietHours, is429Spike, shouldAutoResolve } from './evaluator';
+import { concurrency } from '../proxy/concurrency';
+import { bus } from '../lib/events';
+import { loadSettings, type AppSecrets, type AppSettings } from '../lib/settings';
+import { dispatchAlert, isEmailConfigured, sendEmail } from '../alerts/dispatcher';
+import { maskSecrets, decryptJson } from '../crypto/vault';
+import { modelMatches } from '../lib/models';
+import { getPollerState } from '../lib/runtimeState';
+import { isDeepSeekPeak } from '../providers/adapters/deepseek';
+import { isOllamaOffPeak } from '../providers/adapters/ollama_cloud';
+import type { ProxyCompletionPayload, ProxyLogRecord } from '../proxy/handler';
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+export function parseJson<T>(text: string | null | undefined, fallback: T): T {
+  if (!text) return fallback;
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+export function accountRowToLike(row: ProviderAccountRow): AccountLike {
+  return {
+    id: row.id,
+    slug: row.slug,
+    adapter_id: row.adapterId,
+    label: row.label,
+    base_url: row.baseUrl,
+    region: row.region,
+    currency: row.currency,
+    tier_preset: row.tierPreset,
+    key_type: row.keyType,
+    project_group_id: row.projectGroupId,
+    poll_interval_sec: row.pollIntervalSec,
+    config: parseJson<Record<string, any>>(row.configJson, {}),
+    demo: row.demo,
+  };
+}
+
+export function bucketResetRule(row: QuotaBucketRow): ResetRule {
+  const parsed = parseJson<Partial<ResetRule>>(row.resetRuleJson, {});
+  return { type: (parsed.type as WindowKind) || (row.windowKind as WindowKind), ...parsed };
+}
+
+export function bucketLabel(row: QuotaBucketRow): string {
+  const meta = parseJson<Record<string, any>>(row.rawMetadataJson, {});
+  if (typeof meta.label === 'string' && meta.label.trim()) return meta.label;
+  return `${row.modelPattern} · ${row.bucketKind}`;
+}
+
+function tablePlaceholders(count: number): string {
+  return new Array(count).fill('?').join(',');
+}
+
+interface LogLite {
+  accountId: string;
+  model: string | null;
+  inputTokens: number;
+  outputTokens: number;
+  cachedTokens: number;
+  costUsd: number;
+  neuronsEst: number;
+  statusCode: number;
+  errorClass: string;
+  createdAt: number;
+}
+
+function queryLogs(db: Db, accountIds: string[], from: number, to: number): LogLite[] {
+  if (accountIds.length === 0) return [];
+  const sqlite = getSqlite();
+  const stmt = sqlite.prepare(
+    `SELECT account_id as accountId, model, input_tokens as inputTokens, output_tokens as outputTokens,
+            cached_tokens as cachedTokens, cost_usd as costUsd, neurons_est as neuronsEst,
+            status_code as statusCode, error_class as errorClass, created_at as createdAt
+     FROM request_logs
+     WHERE account_id IN (${tablePlaceholders(accountIds.length)}) AND created_at >= ? AND created_at <= ?
+     ORDER BY created_at ASC`,
+  );
+  return stmt.all(...accountIds, from, to) as LogLite[];
+}
+
+function tokensForBucket(row: LogLite, bucket: QuotaBucketRow, adapterId: string): number {
+  const unit = bucket.unit;
+  if (unit === 'output_tokens') return row.outputTokens || 0;
+  if (unit === 'input_tokens') return row.inputTokens || 0;
+  // Groq: cached tokens are excluded from token bucket math.
+  if (adapterId === 'groq') {
+    return Math.max(0, (row.inputTokens || 0) - (row.cachedTokens || 0)) + (row.outputTokens || 0);
+  }
+  return (row.inputTokens || 0) + (row.outputTokens || 0);
+}
+
+function consumptionForRows(rows: LogLite[], bucket: QuotaBucketRow, adapterId: string): number {
+  let total = 0;
+  for (const row of rows) {
+    if (!modelMatches(bucket.modelPattern, row.model || '')) continue;
+    switch (bucket.bucketKind as BucketKind) {
+      case 'REQUESTS':
+      case 'RPM':
+      case 'RPD':
+      case 'RPH':
+      case 'MONTHLY_CALLS':
+      case 'CONCURRENCY':
+        total += 1;
+        break;
+      case 'TOKENS':
+      case 'TPM':
+      case 'TPD':
+        total += tokensForBucket(row, bucket, adapterId);
+        break;
+      case 'CREDITS':
+      case 'USD_BALANCE':
+      case 'SPEND':
+        total += row.costUsd || 0;
+        break;
+      case 'NEURONS':
+        total += row.neuronsEst || 0;
+        break;
+      default:
+        total += 1;
+        break;
+    }
+  }
+  return total;
+}
+
+function projectAccountIds(db: Db, account: ProviderAccountRow): string[] {
+  if (account.adapterId === 'gemini_api' && account.projectGroupId) {
+    const rows = db.select().from(schema.providerAccounts).all();
+    const ids = rows
+      .filter((a) => a.adapterId === 'gemini_api' && a.projectGroupId === account.projectGroupId)
+      .map((a) => a.id);
+    return ids.length > 0 ? ids : [account.id];
+  }
+  return [account.id];
+}
+
+interface WindowBounds {
+  start: number;
+  resetAt: number | null;
+}
+
+function windowStartFor(bucket: QuotaBucketRow, now: number): WindowBounds | null {
+  const kind = bucket.windowKind as WindowKind;
+  const rule = bucketResetRule(bucket);
+  const ms = windowMs(kind);
+  if (ms != null) {
+    return { start: now - ms, resetAt: now + ms };
+  }
+  switch (kind) {
+    case 'fixed_daily_utc': {
+      const start = Math.floor(now / 86_400_000) * 86_400_000;
+      return { start, resetAt: nextUtcMidnight(now) };
+    }
+    case 'fixed_daily_pt': {
+      const parts = zonedDateParts(now, 'America/Los_Angeles');
+      const start = zonedTimeToUtc(parts.year, parts.month, parts.day, 0, 0, 0, 'America/Los_Angeles');
+      return { start, resetAt: nextMidnightInZone(now, 'America/Los_Angeles') };
+    }
+    case 'weekly_monday_utc': {
+      const resetAt = nextMondayUtc(now);
+      return { start: resetAt - 7 * 86_400_000, resetAt };
+    }
+    case 'monthly_cycle_day': {
+      const day = Number(rule.resetDayOfMonth || 1);
+      const resetAt = nextMonthlyCycleReset(now, day);
+      const start = currentMonthlyCycleStart(now, day);
+      return { start, resetAt };
+    }
+    case 'manual':
+    default:
+      return null;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Bucket seeding
+// ---------------------------------------------------------------------------
+
+export function seedAccountBuckets(db: Db, account: ProviderAccountRow): number {
+  const adapter = getAdapter(account.adapterId);
+  if (!adapter) return 0;
+  const like = accountRowToLike(account);
+  const presets = getPresetsForAccount(adapter, like);
+  const now = Date.now();
+  let count = 0;
+  for (const p of presets) {
+    const rule: ResetRule = p.resetRule || {
+      type: p.windowKind,
+      resetDayOfMonth: Number(like.config?.resetDayOfMonth || 1),
+    };
+    const resetAt =
+      p.windowKind === 'manual' || p.windowKind === 'rolling_5h' && !rule.fromFirstUse && false
+        ? null
+        : nextResetAt(p.windowKind, rule, now);
+    db.insert(schema.quotaBuckets)
+      .values({
+        id: randomUUID(),
+        accountId: account.id,
+        modelPattern: p.modelPattern,
+        bucketKind: p.bucketKind,
+        windowKind: p.windowKind,
+        limitValue: p.limit,
+        usedValue: null,
+        remainingValue: null,
+        resetAt,
+        resetRuleJson: JSON.stringify(rule),
+        unit: p.unit,
+        telemetrySource: p.telemetrySource,
+        confidence: 'medium',
+        manualOverride: 0,
+        rawMetadataJson: JSON.stringify({ ...(p.rawMetadata || {}), label: p.label || undefined, preset: true }),
+        updatedAt: now,
+      })
+      .run();
+    count += 1;
+  }
+  return count;
+}
+
+// ---------------------------------------------------------------------------
+// Snapshot / signal upsert
+// ---------------------------------------------------------------------------
+
+function rawMetaOf(row: QuotaBucketRow): Record<string, any> {
+  return parseJson<Record<string, any>>(row.rawMetadataJson, {});
+}
+
+function computeResetForSnapshot(
+  snap: NormalizedSnapshot,
+  rule: ResetRule,
+  now: number,
+): number | null {
+  if (snap.resetAt != null) return snap.resetAt;
+  const kind = snap.windowKind as WindowKind;
+  if (kind === 'manual') return null;
+  return nextResetAt(kind, rule, now);
+}
+
+/** Upsert one normalized snapshot into quota_buckets. Returns the bucket id. */
+export function applySnapshot(db: Db, account: ProviderAccountRow, snap: NormalizedSnapshot, now = Date.now()): string {
+  const rows = db.select().from(schema.quotaBuckets).where(eq(schema.quotaBuckets.accountId, account.id)).all();
+  let existing: QuotaBucketRow | undefined;
+  if (snap.bucketId) existing = rows.find((r) => r.id === snap.bucketId);
+  if (!existing) {
+    existing = rows.find(
+      (r) =>
+        r.modelPattern === snap.modelPattern &&
+        r.bucketKind === snap.bucketKind &&
+        r.windowKind === snap.windowKind &&
+        r.unit === snap.unit,
+    );
+  }
+  // Z.ai unofficial poller may report percentages or credits for a preset bucket. Reuse the proxy preset row.
+  if (!existing && account.adapterId === 'zai') {
+    existing = rows.find(
+      (r) => r.bucketKind === snap.bucketKind && r.windowKind === snap.windowKind && r.modelPattern === '*',
+    );
+  }
+
+  const meta = existing ? rawMetaOf(existing) : {};
+  // A concrete per-model header bucket replaces the empty placeholder template.
+  if (existing && meta.placeholder === true && snap.modelPattern !== '*' && snap.telemetrySource === 'LIVE_HEADER') {
+    for (const placeholder of rows.filter(
+      (r) => rawMetaOf(r).placeholder === true && r.bucketKind === snap.bucketKind && r.windowKind === snap.windowKind && r.unit === snap.unit,
+    )) {
+      db.delete(schema.quotaBuckets).where(eq(schema.quotaBuckets.id, placeholder.id)).run();
+    }
+    existing = undefined;
+  }
+
+  if (existing?.manualOverride) return existing.id;
+
+  const rule: ResetRule = {
+    ...(snap.resetRule || (existing ? bucketResetRule(existing) : { type: snap.windowKind })),
+    type: snap.windowKind,
+  };
+  const limit = snap.limit ?? existing?.limitValue ?? null;
+  let used = snap.used;
+  if (used == null && snap.remaining != null && limit != null) used = Math.max(0, limit - snap.remaining);
+  if (used == null && existing) used = existing.usedValue;
+  let remaining = snap.remaining;
+  if (remaining == null && limit != null && used != null) remaining = Math.max(0, limit - used);
+  const resetAt = computeResetForSnapshot(snap, rule, now);
+  const mergedMeta: Record<string, any> = { ...meta, ...(snap.rawMetadata || {}) };
+  delete mergedMeta.placeholder;
+  if (snap.status) mergedMeta.status = snap.status;
+  if (meta.label) mergedMeta.label = meta.label;
+  if (snap.telemetrySource !== 'LIVE_HEADER') mergedMeta.lastLiveAt = now;
+
+  if (existing) {
+    db.update(schema.quotaBuckets)
+      .set({
+        limitValue: limit,
+        usedValue: used ?? null,
+        remainingValue: remaining ?? null,
+        resetAt: resetAt ?? existing.resetAt,
+        resetRuleJson: JSON.stringify(rule),
+        unit: snap.unit || existing.unit,
+        telemetrySource: snap.telemetrySource,
+        confidence: snap.confidence,
+        rawMetadataJson: JSON.stringify(mergedMeta),
+        updatedAt: now,
+      })
+      .where(eq(schema.quotaBuckets.id, existing.id))
+      .run();
+    return existing.id;
+  }
+
+  const id = randomUUID();
+  db.insert(schema.quotaBuckets)
+    .values({
+      id,
+      accountId: account.id,
+      modelPattern: snap.modelPattern,
+      bucketKind: snap.bucketKind,
+      windowKind: snap.windowKind,
+      limitValue: limit,
+      usedValue: used ?? null,
+      remainingValue: remaining ?? null,
+      resetAt,
+      resetRuleJson: JSON.stringify(rule),
+      unit: snap.unit || 'requests',
+      telemetrySource: snap.telemetrySource as TelemetryMode,
+      confidence: snap.confidence,
+      manualOverride: 0,
+      rawMetadataJson: JSON.stringify(mergedMeta),
+      updatedAt: now,
+    })
+    .run();
+  return id;
+}
+
+export function signalToSnapshot(signal: ParsedLimitSignal): NormalizedSnapshot {
+  const windowKind: WindowKind = signal.windowKind || 'rolling_1m';
+  const limit = signal.limit ?? null;
+  let remaining = signal.remaining ?? null;
+  let used = signal.used ?? null;
+  if (used == null && limit != null && remaining != null) used = Math.max(0, limit - remaining);
+  if (remaining == null && limit != null && used != null) remaining = Math.max(0, limit - used);
+  return {
+    modelPattern: signal.modelPattern || '*',
+    bucketKind: signal.bucketKind,
+    windowKind,
+    limit,
+    used,
+    remaining,
+    resetAt: signal.resetAt ?? null,
+    resetRule: { type: windowKind },
+    unit: signal.unit || 'requests',
+    telemetrySource: 'LIVE_HEADER',
+    confidence: 'high',
+    rawMetadata: { ...(signal.meta || {}), source: 'response_headers' },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Proxy bucket refresh (exact local counting)
+// ---------------------------------------------------------------------------
+
+function updateBucketRow(db: Db, row: QuotaBucketRow, patch: { used: number | null; remaining: number | null; resetAt: number | null; resetRule?: ResetRule; rawMetadata?: Record<string, any>; confidence?: string; updatedAt: number }): void {
+  db.update(schema.quotaBuckets)
+    .set({
+      usedValue: patch.used,
+      remainingValue: patch.remaining,
+      resetAt: patch.resetAt,
+      ...(patch.resetRule ? { resetRuleJson: JSON.stringify(patch.resetRule) } : {}),
+      ...(patch.rawMetadata ? { rawMetadataJson: JSON.stringify(patch.rawMetadata) } : {}),
+      ...(patch.confidence ? { confidence: patch.confidence } : {}),
+      updatedAt: patch.updatedAt,
+    })
+    .where(eq(schema.quotaBuckets.id, row.id))
+    .run();
+}
+
+/**
+ * Recompute PROXY_METER bucket values from request_logs and live concurrency.
+ * Also merges Cloudflare GraphQL neurons with the local proxy estimate.
+ */
+export function refreshProxyBuckets(db: Db, onlyAccountIds?: string[], now = Date.now()): void {
+  const accounts = db.select().from(schema.providerAccounts).all();
+  const accountMap = new Map(accounts.map((a) => [a.id, a]));
+  const buckets = db.select().from(schema.quotaBuckets).all();
+
+  for (const bucket of buckets) {
+    const account = accountMap.get(bucket.accountId);
+    if (!account) continue;
+    if (account.demo === 1) continue; // demo data stays exactly as seeded
+    if (onlyAccountIds && onlyAccountIds.length > 0 && !onlyAccountIds.includes(account.id)) continue;
+    if (bucket.manualOverride) continue;
+    const adapterId = account.adapterId;
+    const meta = rawMetaOf(bucket);
+    const limit = bucket.limitValue;
+
+    // Cloudflare: max(GraphQL, local proxy estimate). Never wipe local tracking with an empty GraphQL array.
+    if (adapterId === 'cloudflare' && bucket.bucketKind === 'NEURONS') {
+      const bounds = windowStartFor(bucket, now);
+      const start = bounds?.start ?? Math.floor(now / 86_400_000) * 86_400_000;
+      const logs = queryLogs(db, projectAccountIds(db, account), start, now);
+      let local = 0;
+      for (const row of logs) local += row.neuronsEst || 0;
+      const graphqlEmpty = meta.graphqlEmpty === true;
+      const graphqlNeurons = typeof meta.graphqlNeurons === 'number' ? meta.graphqlNeurons : null;
+      let used: number | null;
+      if (graphqlEmpty) {
+        used = local > 0 ? local : graphqlNeurons ?? null;
+      } else {
+        used = Math.max(graphqlNeurons ?? 0, local);
+        if (used === 0 && graphqlNeurons == null) used = null;
+      }
+      const newMeta = {
+        ...meta,
+        localProxyEstimatedNeurons: local,
+        graphqlNeurons,
+        graphqlEmpty,
+        status: graphqlEmpty ? 'GRAPHQL_EMPTY_OR_DELAYED' : meta.status || 'OK',
+        displayFormula: 'max(graphqlNeurons, localProxyEstimatedNeurons)',
+      };
+      const remaining = used != null && limit != null ? Math.max(0, limit - used) : null;
+      if (used !== bucket.usedValue || remaining !== bucket.remainingValue || JSON.stringify(newMeta) !== bucket.rawMetadataJson) {
+        updateBucketRow(db, bucket, { used, remaining, resetAt: bounds?.resetAt ?? bucket.resetAt, rawMetadata: newMeta, updatedAt: now });
+      }
+      continue;
+    }
+
+    if (bucket.telemetrySource !== 'PROXY_METER') continue;
+
+    // Live concurrency from the in-memory tracker.
+    if (bucket.bucketKind === 'CONCURRENCY') {
+      const used = concurrency.getForPattern(account.id, bucket.modelPattern);
+      const remaining = limit != null ? Math.max(0, limit - used) : null;
+      if (used !== bucket.usedValue || remaining !== bucket.remainingValue) {
+        updateBucketRow(db, bucket, { used, remaining, resetAt: null, updatedAt: now });
+      }
+      continue;
+    }
+
+    const bounds = windowStartFor(bucket, now);
+    if (!bounds) continue; // manual window: values are user-managed
+    const accountIds = projectAccountIds(db, account);
+    const logs = queryLogs(db, accountIds, bounds.start, now).filter((row) =>
+      modelMatches(bucket.modelPattern, row.model || ''),
+    );
+    const used = consumptionForRows(logs, bucket, adapterId);
+
+    // Rolling windows: resetAt tracks the oldest activity still inside the window.
+    let resetAt = bounds.resetAt;
+    const ms = windowMs(bucket.windowKind as WindowKind);
+    if (ms != null) {
+      const oldest = logs.length > 0 ? logs[0].createdAt : null;
+      if (oldest != null) resetAt = oldest + ms;
+      else resetAt = now + ms;
+    }
+    const remaining = limit != null ? Math.max(0, limit - used) : null;
+
+    if (
+      used !== bucket.usedValue ||
+      remaining !== bucket.remainingValue ||
+      Math.abs((resetAt ?? 0) - (bucket.resetAt ?? 0)) > 1000
+    ) {
+      updateBucketRow(db, bucket, { used, remaining, resetAt, updatedAt: now, confidence: 'high' });
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Metrics
+// ---------------------------------------------------------------------------
+
+function rateFromLogs(db: Db, account: ProviderAccountRow, bucket: QuotaBucketRow, windowMsValue: number, now: number): number {
+  if (bucket.bucketKind === 'CONCURRENCY') return 0;
+  if (bucket.modelPattern.startsWith('@')) return 0;
+  const logs = queryLogs(db, projectAccountIds(db, account), now - windowMsValue, now).filter((row) =>
+    modelMatches(bucket.modelPattern, row.model || ''),
+  );
+  if (logs.length === 0) return 0;
+  const consumed = consumptionForRows(logs, bucket, account.adapterId);
+  return consumed / (windowMsValue / 60_000);
+}
+
+function ratesForBucket(db: Db, account: ProviderAccountRow, bucket: QuotaBucketRow, now: number): { burn5m: number; burn30m: number } {
+  if (bucket.bucketKind === 'CONCURRENCY' || bucket.modelPattern.startsWith('@')) return { burn5m: 0, burn30m: 0 };
+  const sqlite = getSqlite();
+  const snaps = sqlite
+    .prepare('SELECT ts, used, remaining FROM usage_snapshots WHERE bucket_id = ? AND ts >= ? AND ts <= ? ORDER BY ts ASC')
+    .all(bucket.id, now - 30 * 60_000, now) as { ts: number; used: number | null; remaining: number | null }[];
+  const useRemaining = bucket.limitValue == null;
+  const fromSnaps = (window: number): number | null => {
+    const pts = snaps.filter((s) => s.ts >= now - window);
+    if (pts.length < 2) return null;
+    const first = pts[0];
+    const last = pts[pts.length - 1];
+    const minutes = (last.ts - first.ts) / 60_000;
+    if (minutes <= 0) return null;
+    if (!useRemaining && first.used != null && last.used != null) {
+      return Math.max(0, (last.used - first.used) / minutes);
+    }
+    if (first.remaining != null && last.remaining != null) {
+      return Math.max(0, (first.remaining - last.remaining) / minutes);
+    }
+    return null;
+  };
+  let burn5m = fromSnaps(5 * 60_000);
+  let burn30m = fromSnaps(30 * 60_000);
+  if (burn5m == null) burn5m = rateFromLogs(db, account, bucket, 5 * 60_000, now);
+  if (burn30m == null) burn30m = rateFromLogs(db, account, bucket, 30 * 60_000, now);
+  return { burn5m: burn5m ?? 0, burn30m: burn30m ?? 0 };
+}
+
+function errors429ForBucket(db: Db, account: ProviderAccountRow, bucket: QuotaBucketRow, now: number): { errors429: number; total: number } {
+  if (bucket.modelPattern.startsWith('@')) return { errors429: 0, total: 0 };
+  const logs = queryLogs(db, [account.id], now - 5 * 60_000, now);
+  let errors429 = 0;
+  let total = 0;
+  for (const row of logs) {
+    if (!modelMatches(bucket.modelPattern, row.model || '')) continue;
+    total += 1;
+    if (row.statusCode === 429 || row.errorClass === 'rate_limit' || row.errorClass === 'concurrency_limit') errors429 += 1;
+  }
+  return { errors429, total };
+}
+
+export interface BucketMetricsEx extends BucketMetrics {
+  burnRate5m: number;
+  burnRate30m: number;
+  active429Spike: boolean;
+}
+
+export function computeMetricsForBucket(
+  db: Db,
+  account: ProviderAccountRow,
+  bucket: QuotaBucketRow,
+  now: number,
+): BucketMetricsEx {
+  let used = bucket.usedValue;
+  let remaining = bucket.remainingValue;
+  const limit = bucket.limitValue;
+  const meta = rawMetaOf(bucket);
+  if (bucket.bucketKind === 'CONCURRENCY') {
+    used = concurrency.getForPattern(account.id, bucket.modelPattern);
+    remaining = limit != null ? Math.max(0, limit - used) : null;
+  }
+  const rates = ratesForBucket(db, account, bucket, now);
+  const err = errors429ForBucket(db, account, bucket, now);
+  const tokenLike = ['REQUESTS', 'RPM', 'RPD', 'RPH', 'TOKENS', 'TPM', 'TPD'].includes(bucket.bucketKind);
+  const spike = tokenLike && (is429Spike({ total: err.total, errors429: err.errors429, sinceMs: 300_000 }, 3, 0.1, 5) || err.errors429 >= 3);
+  const depleted =
+    meta.depleted === true ||
+    meta.isAvailable === false ||
+    bucket.telemetrySource === 'LIVE_API' && typeof meta.status === 'string' && /DEPLETED|CASH_DEFICIT/.test(meta.status);
+  const burn = rates.burn5m > 0 ? rates.burn5m : rates.burn30m;
+  const metrics = computeBucketMetrics({
+    limit,
+    used,
+    remaining,
+    resetAt: bucket.resetAt,
+    now,
+    burnRatePerMin: burn,
+    active429Spike: spike,
+    depleted,
+  });
+  return { ...metrics, burnRate5m: rates.burn5m, burnRate30m: rates.burn30m, active429Spike: spike };
+}
+
+// ---------------------------------------------------------------------------
+// Alert engine
+// ---------------------------------------------------------------------------
+
+interface AlertRuleLite {
+  row: AlertRuleRow;
+  config: Record<string, any>;
+}
+
+function scopeRank(rule: AlertRuleRow, accountId: string, bucketId: string): number {
+  if (rule.scope === 'bucket' && rule.bucketId === bucketId) return 3;
+  if (rule.scope === 'account' && rule.accountId === accountId) return 2;
+  if (rule.scope === 'global') return 1;
+  return 0;
+}
+
+function applicableRules(rules: AlertRuleLite[], ruleType: string, accountId: string, bucketId: string): AlertRuleLite[] {
+  return rules
+    .filter((r) => r.row.enabled === 1 && r.row.ruleType === ruleType && scopeRank(r.row, accountId, bucketId) > 0)
+    .sort((a, b) => scopeRank(b.row, accountId, bucketId) - scopeRank(a.row, accountId, bucketId));
+}
+
+export interface RaiseAlertInput {
+  dedupKey: string;
+  ruleId?: string | null;
+  accountId?: string | null;
+  bucketId?: string | null;
+  severity: 'OK' | 'WATCH' | 'WARNING' | 'CRITICAL' | 'EXHAUSTED' | string;
+  ruleType: string;
+  title: string;
+  body: string;
+  now?: number;
+}
+
+/** Create an alert event with cooldown + dedup, dispatch channels and emit SSE. */
+export async function raiseAlert(db: Db, input: RaiseAlertInput): Promise<string | null> {
+  const now = input.now ?? Date.now();
+  const existingActive = db
+    .select()
+    .from(schema.alertEvents)
+    .all()
+    .filter((e) => e.state === 'FIRING' && e.dedupKey === input.dedupKey);
+  if (existingActive.length > 0) return existingActive[0].id;
+
+  const { settings, secrets } = loadSettings(db);
+  const cooldownMs = Math.max(1, Number(settings.cooldownMinutes) || 30) * 60_000;
+  const previous = db
+    .select()
+    .from(schema.alertEvents)
+    .all()
+    .filter((e) => e.dedupKey === input.dedupKey)
+    .sort((a, b) => b.createdAt - a.createdAt)[0];
+  if (previous && now - previous.createdAt < cooldownMs) return null;
+
+  const quiet = inQuietHours(now, settings.quietHours) && input.severity !== 'CRITICAL';
+  const id = randomUUID();
+  db.insert(schema.alertEvents)
+    .values({
+      id,
+      dedupKey: input.dedupKey,
+      ruleId: input.ruleId ?? null,
+      accountId: input.accountId ?? null,
+      bucketId: input.bucketId ?? null,
+      severity: input.severity,
+      state: 'FIRING',
+      ruleType: input.ruleType,
+      title: input.title,
+      body: input.body,
+      channelsSentJson: '{}',
+      ackedAt: null,
+      silencedUntil: null,
+      createdAt: now,
+      resolvedAt: null,
+    })
+    .run();
+
+  let channels: Record<string, any> = {};
+  if (quiet) {
+    channels = { queued: true, quietHours: true, browser: null };
+  } else {
+    const result = await dispatchAlert(
+      settings,
+      secrets,
+      {
+        eventId: id,
+        title: input.title,
+        body: input.body,
+        severity: input.severity,
+        ruleType: input.ruleType,
+        accountId: input.accountId ?? null,
+        bucketId: input.bucketId ?? null,
+        createdAt: now,
+      },
+      { silent: false },
+    );
+    channels = {
+      browser: 'sse',
+      email: result.email ? (result.email.ok ? 'sent' : `failed: ${result.email.error || 'unknown'}`) : null,
+      webhook: result.webhook ? (result.webhook.ok ? 'sent' : `failed: ${result.webhook.error || 'unknown'}`) : null,
+    };
+    bus.emit('alert', {
+      id,
+      dedupKey: input.dedupKey,
+      ruleId: input.ruleId ?? null,
+      accountId: input.accountId ?? null,
+      bucketId: input.bucketId ?? null,
+      severity: input.severity,
+      state: 'FIRING',
+      ruleType: input.ruleType,
+      title: input.title,
+      body: input.body,
+      channelsSent: channels,
+      createdAt: now,
+    });
+  }
+
+  db.update(schema.alertEvents)
+    .set({ channelsSentJson: JSON.stringify(channels) })
+    .where(eq(schema.alertEvents.id, id))
+    .run();
+  return id;
+}
+
+/** Resolve active events for a dedup key (auto-resolution with hysteresis). */
+export function resolveAlert(db: Db, dedupKey: string, now = Date.now()): boolean {
+  const active = db
+    .select()
+    .from(schema.alertEvents)
+    .all()
+    .filter((e) => e.state === 'FIRING' && e.dedupKey === dedupKey);
+  if (active.length === 0) return false;
+  for (const event of active) {
+    db.update(schema.alertEvents)
+      .set({ state: 'RESOLVED', resolvedAt: now })
+      .where(eq(schema.alertEvents.id, event.id))
+      .run();
+    bus.emit('alert_resolved', {
+      id: event.id,
+      dedupKey,
+      accountId: event.accountId,
+      bucketId: event.bucketId,
+      ruleType: event.ruleType,
+      resolvedAt: now,
+    });
+  }
+  return true;
+}
+
+function pickThresholdRules(rules: AlertRuleLite[], accountId: string, bucketId: string): AlertRuleLite[] {
+  const all = applicableRules(rules, 'threshold', accountId, bucketId).sort(
+    (a, b) => scopeRank(b.row, accountId, bucketId) - scopeRank(a.row, accountId, bucketId),
+  );
+  const bySeverity = new Map<string, AlertRuleLite>();
+  for (const rule of all) {
+    if (!bySeverity.has(rule.row.severity)) bySeverity.set(rule.row.severity, rule);
+  }
+  return [...bySeverity.values()];
+}
+
+function cacheHitStats(db: Db, accountId: string, from: number, to: number): { rate: number; totalInput: number } {
+  const sqlite = getSqlite();
+  const row = sqlite
+    .prepare(
+      `SELECT COALESCE(SUM(input_tokens),0) as inputTokens, COALESCE(SUM(cached_tokens),0) as cachedTokens
+       FROM request_logs WHERE account_id = ? AND created_at >= ? AND created_at <= ?`,
+    )
+    .get(accountId, from, to) as { inputTokens: number; cachedTokens: number };
+  const input = row?.inputTokens ?? 0;
+  const cached = row?.cachedTokens ?? 0;
+  const denom = input + cached;
+  return { rate: denom > 0 ? cached / denom : 0, totalInput: denom };
+}
+
+/** Run all alert rules. */
+export async function evaluateAlerts(db: Db, now = Date.now()): Promise<void> {
+  const accounts = db.select().from(schema.providerAccounts).all();
+  const buckets = db.select().from(schema.quotaBuckets).all();
+  const ruleRows = db.select().from(schema.alertRules).all();
+  const rules: AlertRuleLite[] = ruleRows.map((row) => ({ row, config: parseJson<Record<string, any>>(row.configJson, {}) }));
+  if (rules.length === 0) return;
+  const accountMap = new Map(accounts.map((a) => [a.id, a]));
+
+  for (const account of accounts) {
+    if (!account.isEnabled) continue;
+    const accountBuckets = buckets.filter((b) => b.accountId === account.id);
+    for (const bucket of accountBuckets) {
+      const metrics = computeMetricsForBucket(db, account, bucket, now);
+      const label = bucketLabel(bucket);
+
+      // Threshold rules (75 / 90 / 98 by default) with hysteresis auto-resolve.
+      const thresholds = pickThresholdRules(rules, account.id, bucket.id);
+      for (const rule of thresholds) {
+        const threshold = rule.row.threshold;
+        if (threshold == null) continue;
+        const severity = rule.row.severity;
+        const key = cooldownKey(account.id, bucket.id, `threshold:${threshold}`, severity);
+        const pct = metrics.percentUsed;
+        const firing = pct != null && pct >= threshold;
+        if (firing) {
+          await raiseAlert(db, {
+            dedupKey: key,
+            ruleId: rule.row.id,
+            accountId: account.id,
+            bucketId: bucket.id,
+            severity,
+            ruleType: 'threshold',
+            title: `${account.label}: ${label} at ${Math.round(pct!)}%`,
+            body: `${label} is at ${pct!.toFixed(1)}% (${formatNumber(metrics.used)} used / ${formatNumber(metrics.limit)} limit, ${formatNumber(metrics.remaining)} remaining).\nTelemetry: ${bucket.telemetrySource}. Resets in ${formatDuration(metrics.timeUntilResetSeconds)}.`,
+            now,
+          });
+        } else if (pct != null && shouldAutoResolve(threshold, pct)) {
+          resolveAlert(db, key, now);
+        }
+      }
+
+      // Projected exhaustion warning.
+      const projected = applicableRules(rules, 'projected_exhaustion', account.id, bucket.id)[0];
+      if (projected) {
+        const severity = projected.row.severity;
+        const key = cooldownKey(account.id, bucket.id, 'projected_exhaustion', severity);
+        if (metrics.willExhaustBeforeReset && metrics.etaSecondsToExhaustion != null) {
+          const eta = formatDuration(metrics.etaSecondsToExhaustion);
+          const reset = formatDuration(metrics.timeUntilResetSeconds);
+          await raiseAlert(db, {
+            dedupKey: key,
+            ruleId: projected.row.id,
+            accountId: account.id,
+            bucketId: bucket.id,
+            severity,
+            ruleType: 'projected_exhaustion',
+            title: `Projected exhaustion: ${account.label} · ${label}`,
+            body: `At the current rate, ${label} hits 0 in ${eta} — reset is in ${reset}. Burn rate: ${(metrics.burnRatePerMin ?? 0).toFixed(2)} ${bucket.unit}/min.`,
+            now,
+          });
+        } else {
+          resolveAlert(db, key, now);
+        }
+      }
+    }
+
+    // Sudden 429 spike (account level).
+    const spikeRule = applicableRules(rules, 'rate_limit_spike', account.id, '').sort(
+      (a, b) => scopeRank(b.row, account.id, '') - scopeRank(a.row, account.id, ''),
+    )[0];
+    if (spikeRule) {
+      const logs = queryLogs(db, [account.id], now - 5 * 60_000, now);
+      const errors429 = logs.filter((l) => l.statusCode === 429 || l.errorClass === 'rate_limit').length;
+      const minCount = Number(spikeRule.config?.minCount ?? 3);
+      const minShare = Number(spikeRule.config?.minShare ?? 0.1);
+      const spike = is429Spike({ total: logs.length, errors429, sinceMs: 300_000 }, minCount, minShare, 5);
+      const severity = spikeRule.row.severity;
+      const key = `account:${account.id}:rate_limit_spike:${severity}`;
+      if (spike) {
+        await raiseAlert(db, {
+          dedupKey: key,
+          ruleId: spikeRule.row.id,
+          accountId: account.id,
+          bucketId: null,
+          severity,
+          ruleType: 'rate_limit_spike',
+          title: `429 spike on ${account.label}`,
+          body: `${errors429} rate-limit responses out of ${logs.length} requests in the last 5 minutes.`,
+          now,
+        });
+      } else {
+        resolveAlert(db, key, now);
+      }
+    }
+
+    // Cache hit rate drop (Anthropic / OpenAI / DeepSeek cache-capable providers).
+    const cacheRule = applicableRules(rules, 'cache_hit_drop', account.id, '')[0];
+    if (cacheRule) {
+      const current = cacheHitStats(db, account.id, now - 3600_000, now);
+      const baseline = cacheHitStats(db, account.id, now - 25 * 3600_000, now - 3600_000);
+      const severity = cacheRule.row.severity;
+      const key = `account:${account.id}:cache_hit_drop:${severity}`;
+      const minCurrent = Number(cacheRule.config?.minTokens ?? 1000);
+      const minBaseline = Number(cacheRule.config?.minBaselineTokens ?? 5000);
+      const dropping =
+        current.totalInput >= minCurrent &&
+        baseline.totalInput >= minBaseline &&
+        baseline.rate >= 0.15 &&
+        current.rate < baseline.rate * 0.5;
+      if (dropping) {
+        await raiseAlert(db, {
+          dedupKey: key,
+          ruleId: cacheRule.row.id,
+          accountId: account.id,
+          bucketId: null,
+          severity,
+          ruleType: 'cache_hit_drop',
+          title: `Cache hit rate drop on ${account.label}`,
+          body: `Cache hit rate fell from ${(baseline.rate * 100).toFixed(1)}% (previous 24h) to ${(current.rate * 100).toFixed(1)}% in the last hour.`,
+          now,
+        });
+      } else if (!dropping && current.rate >= baseline.rate * 0.8) {
+        resolveAlert(db, key, now);
+      }
+    }
+  }
+  notifyTelemetryDirty();
+}
+
+function formatNumber(value: number | null | undefined): string {
+  if (value == null || !Number.isFinite(value)) return '—';
+  if (Math.abs(value) >= 1_000_000) return `${(value / 1_000_000).toFixed(2)}M`;
+  if (Math.abs(value) >= 10_000) return `${(value / 1000).toFixed(1)}K`;
+  if (Number.isInteger(value)) return String(value);
+  return value.toFixed(2);
+}
+
+// ---------------------------------------------------------------------------
+// Proxy completion handling
+// ---------------------------------------------------------------------------
+
+export async function handleProxyCompletion(db: Db, payload: ProxyCompletionPayload): Promise<void> {
+  const { account, log, signals, classified } = payload;
+  const now = log.createdAt;
+  getSqlite()
+    .prepare(
+      `INSERT INTO request_logs (account_id, client_request_id, model, endpoint, is_stream, status_code, error_class,
+        error_code, error_message, retry_after_sec, is_retry, is_estimated, is_aborted, input_tokens, output_tokens,
+        cached_tokens, cache_write_tokens, reasoning_tokens, cost_usd, cost_microdollars, neurons_est, latency_ms,
+        ttft_ms, upstream_request_id, raw_headers_json, is_byok, demo, created_at)
+       VALUES (@accountId, @clientRequestId, @model, @endpoint, @isStream, @statusCode, @errorClass, @errorCode,
+        @errorMessage, @retryAfterSec, @isRetry, @isEstimated, @isAborted, @inputTokens, @outputTokens, @cachedTokens,
+        @cacheWriteTokens, @reasoningTokens, @costUsd, @costMicrodollars, @neuronsEst, @latencyMs, @ttftMs,
+        @upstreamRequestId, @rawHeadersJson, @isByok, @demo, @createdAt)`,
+    )
+    .run({
+      accountId: log.accountId,
+      clientRequestId: log.clientRequestId,
+      model: log.model,
+      endpoint: log.endpoint,
+      isStream: log.isStream ? 1 : 0,
+      statusCode: log.statusCode,
+      errorClass: log.errorClass,
+      errorCode: log.errorCode,
+      errorMessage: log.errorMessage,
+      retryAfterSec: log.retryAfterSec,
+      isRetry: log.isRetry ? 1 : 0,
+      isEstimated: log.isEstimated ? 1 : 0,
+      isAborted: log.isAborted ? 1 : 0,
+      inputTokens: log.inputTokens,
+      outputTokens: log.outputTokens,
+      cachedTokens: log.cachedTokens,
+      cacheWriteTokens: log.cacheWriteTokens,
+      reasoningTokens: log.reasoningTokens,
+      costUsd: log.costUsd,
+      costMicrodollars: log.costMicrodollars,
+      neuronsEst: log.neuronsEst,
+      latencyMs: log.latencyMs,
+      ttftMs: log.ttftMs,
+      upstreamRequestId: log.upstreamRequestId,
+      rawHeadersJson: log.rawHeadersJson,
+      isByok: log.isByok ? 1 : 0,
+      demo: log.demo ? 1 : 0,
+      createdAt: log.createdAt,
+    });
+
+  for (const signal of signals) {
+    try {
+      applySnapshot(db, account, signalToSnapshot(signal), now);
+    } catch {
+      /* a malformed header signal must never break request logging */
+    }
+  }
+
+  bus.emit('request', {
+    accountId: account.id,
+    id: undefined,
+    model: log.model,
+    endpoint: log.endpoint,
+    isStream: log.isStream,
+    statusCode: log.statusCode,
+    errorClass: log.errorClass,
+    latencyMs: log.latencyMs,
+    ttftMs: log.ttftMs,
+    inputTokens: log.inputTokens,
+    outputTokens: log.outputTokens,
+    cachedTokens: log.cachedTokens,
+    costUsd: log.costUsd,
+    isEstimated: log.isEstimated,
+    isRetry: log.isRetry,
+    createdAt: log.createdAt,
+  });
+
+  await refreshProxyBuckets(db, [account.id], now);
+
+  // Billing / account-action alerts are immediate; never downgraded to temporary.
+  if (classified?.accountActionRequired) {
+    const severity = 'CRITICAL';
+    const key = `account:${account.id}:account_action_required:${severity}`;
+    await raiseAlert(db, {
+      dedupKey: key,
+      accountId: account.id,
+      bucketId: null,
+      severity,
+      ruleType: 'account_action_required',
+      title: `Account action required: ${account.label}`,
+      body: `HTTP ${log.statusCode} (${classified.class}${classified.code ? ` · ${classified.code}` : ''}): ${classified.message || 'Billing or credit exhaustion reported.'}\nThis is not a temporary rate limit. Top up credits or raise the spend limit.`,
+      now,
+    });
+  } else if (log.statusCode === 429 || log.statusCode === 401 || log.statusCode === 403) {
+    await evaluateAlerts(db, now);
+  }
+  notifyTelemetryDirty();
+}
+
+/** Called by the poller when a poll fails, to raise auth / stale alerts. */
+export async function reportPollerProblem(
+  db: Db,
+  account: ProviderAccountRow,
+  kind: 'auth_error' | 'stale_poller',
+  message: string,
+  now = Date.now(),
+): Promise<void> {
+  const severity = kind === 'auth_error' ? 'CRITICAL' : 'WARNING';
+  const key = `account:${account.id}:${kind}:${severity}`;
+  await raiseAlert(db, {
+    dedupKey: key,
+    accountId: account.id,
+    bucketId: null,
+    severity,
+    ruleType: kind,
+    title: kind === 'auth_error' ? `Authentication failed: ${account.label}` : `Poller stale: ${account.label}`,
+    body: message,
+    now,
+  });
+  notifyTelemetryDirty();
+}
+
+// ---------------------------------------------------------------------------
+// Telemetry snapshot
+// ---------------------------------------------------------------------------
+
+export interface BucketTelemetry {
+  id: string;
+  accountId: string;
+  label: string;
+  modelPattern: string;
+  bucketKind: string;
+  windowKind: string;
+  limit: number | null;
+  used: number | null;
+  remaining: number | null;
+  resetAt: number | null;
+  resetRule: ResetRule;
+  unit: string;
+  telemetrySource: TelemetryMode;
+  confidence: string;
+  manualOverride: boolean;
+  rawMetadata: Record<string, any>;
+  updatedAt: number;
+  metrics: BucketMetricsEx;
+  sparkline: number[];
+  isPlaceholder: boolean;
+}
+
+export interface AccountTelemetry {
+  id: string;
+  slug: string;
+  adapterId: string;
+  adapterName: string;
+  category: string;
+  description: string;
+  label: string;
+  baseUrl: string | null;
+  region: string | null;
+  currency: string | null;
+  tierPreset: string | null;
+  keyType: string | null;
+  projectGroupId: string | null;
+  pollIntervalSec: number;
+  isEnabled: boolean;
+  demo: boolean;
+  config: Record<string, any>;
+  maskedSecrets: Record<string, string>;
+  telemetryModes: TelemetryMode[];
+  needsKey: boolean;
+  docsHint: string;
+  poller: {
+    lastPollAt: number | null;
+    nextPollAt: number | null;
+    lastError: string | null;
+    failures: number;
+    stale: boolean;
+    lastSuccessAt: number | null;
+  };
+  buckets: BucketTelemetry[];
+  tightestBucket: BucketTelemetry | null;
+  riskLevel: RiskLevel;
+  telemetrySources: TelemetryMode[];
+}
+
+export interface TelemetrySnapshot {
+  serverTime: number;
+  timezone: string;
+  accounts: AccountTelemetry[];
+  summary: {
+    activeProviders: number;
+    totalProviders: number;
+    tightest: {
+      accountId: string;
+      accountLabel: string;
+      bucketId: string;
+      bucketLabel: string;
+      unit: string;
+      telemetrySource: string;
+      remaining: number | null;
+      limit: number | null;
+      percentUsed: number | null;
+      etaSecondsToExhaustion: number | null;
+      timeUntilResetSeconds: number | null;
+      riskLevel: RiskLevel;
+    } | null;
+    alertsFiring: number;
+    requests24h: number;
+    tokens24h: number;
+    spend24h: number;
+    inFlight: number;
+    peakDeepSeek: boolean;
+    ollamaOffPeak: boolean;
+    utcNow: string;
+    demoAccounts: number;
+  };
+  priority: Array<{
+    accountId: string;
+    accountLabel: string;
+    bucketId: string;
+    bucketLabel: string;
+    bucketKind: string;
+    unit: string;
+    remaining: number | null;
+    limit: number | null;
+    percentUsed: number | null;
+    etaSecondsToExhaustion: number;
+    timeUntilResetSeconds: number | null;
+    riskLevel: RiskLevel;
+    telemetrySource: string;
+    demo: boolean;
+  }>;
+  activeAlerts: AlertEventRow[];
+  sseClients: number;
+}
+
+function sparklineForBucket(db: Db, bucketId: string, now: number): number[] {
+  const sqlite = getSqlite();
+  const rows = sqlite
+    .prepare('SELECT ts, used, remaining FROM usage_snapshots WHERE bucket_id = ? AND ts >= ? AND ts <= ? ORDER BY ts ASC')
+    .all(bucketId, now - 60 * 60_000, now) as { ts: number; used: number | null; remaining: number | null }[];
+  if (rows.length === 0) return [];
+  const step = Math.max(1, Math.ceil(rows.length / 60));
+  const out: number[] = [];
+  for (let i = 0; i < rows.length; i += step) {
+    const row = rows[i];
+    const value = row.used ?? row.remaining;
+    if (value != null && Number.isFinite(value)) out.push(value);
+  }
+  return out;
+}
+
+export function buildTelemetry(db: Db): TelemetrySnapshot {
+  const now = Date.now();
+  const { settings } = loadSettings(db);
+  const accounts = db.select().from(schema.providerAccounts).all();
+  const buckets = db.select().from(schema.quotaBuckets).all();
+  const activeAlerts = db
+    .select()
+    .from(schema.alertEvents)
+    .all()
+    .filter((e) => e.state === 'FIRING')
+    .sort((a, b) => b.createdAt - a.createdAt);
+
+  const accountTelemetry: AccountTelemetry[] = [];
+  const priority: TelemetrySnapshot['priority'] = [];
+  let tightest: TelemetrySnapshot['summary']['tightest'] = null;
+
+  for (const account of accounts) {
+    const adapter = getAdapter(account.adapterId);
+    const secrets = decryptJson<Record<string, string>>(account.encryptedSecretsJson);
+    const like = accountRowToLike(account);
+    const poller = getPollerState(account.id);
+    const accountBuckets = buckets.filter((b) => b.accountId === account.id);
+
+    const bucketTelemetry: BucketTelemetry[] = accountBuckets.map((bucket) => {
+      const meta = rawMetaOf(bucket);
+      const metrics = computeMetricsForBucket(db, account, bucket, now);
+      return {
+        id: bucket.id,
+        accountId: bucket.accountId,
+        label: bucketLabel(bucket),
+        modelPattern: bucket.modelPattern,
+        bucketKind: bucket.bucketKind,
+        windowKind: bucket.windowKind,
+        limit: bucket.limitValue,
+        used: bucket.usedValue,
+        remaining: bucket.remainingValue,
+        resetAt: bucket.resetAt,
+        resetRule: bucketResetRule(bucket),
+        unit: bucket.unit,
+        telemetrySource: bucket.telemetrySource as TelemetryMode,
+        confidence: bucket.confidence,
+        manualOverride: bucket.manualOverride === 1,
+        rawMetadata: meta,
+        updatedAt: bucket.updatedAt,
+        metrics,
+        sparkline: sparklineForBucket(db, bucket.id, now),
+        isPlaceholder: meta.placeholder === true && bucket.limitValue == null && bucket.usedValue == null,
+      };
+    });
+
+    // Hide empty header-template placeholders once real per-model buckets exist.
+    const hasReal = bucketTelemetry.some((b) => !b.isPlaceholder && b.modelPattern !== '*');
+    const visibleBuckets = bucketTelemetry.filter((b) => !(hasReal && b.isPlaceholder));
+
+    const sorted = [...visibleBuckets].sort((a, b) => {
+      const risk = RISK_ORDER[a.metrics.riskLevel] - RISK_ORDER[b.metrics.riskLevel];
+      if (risk !== 0) return risk;
+      return (b.metrics.percentUsed ?? -1) - (a.metrics.percentUsed ?? -1);
+    });
+    const tightestBucket = sorted[0] ?? null;
+    const riskLevel: RiskLevel = tightestBucket?.metrics.riskLevel ?? 'OK';
+    const sources = [...new Set(visibleBuckets.map((b) => b.telemetrySource))];
+
+    for (const bucket of visibleBuckets) {
+      if (bucket.metrics.willExhaustBeforeReset && bucket.metrics.etaSecondsToExhaustion != null && metricsIsExhausting(bucket)) {
+        priority.push({
+          accountId: account.id,
+          accountLabel: account.label,
+          bucketId: bucket.id,
+          bucketLabel: bucket.label,
+          bucketKind: bucket.bucketKind,
+          unit: bucket.unit,
+          remaining: bucket.metrics.remaining,
+          limit: bucket.metrics.limit,
+          percentUsed: bucket.metrics.percentUsed,
+          etaSecondsToExhaustion: bucket.metrics.etaSecondsToExhaustion,
+          timeUntilResetSeconds: bucket.metrics.timeUntilResetSeconds,
+          riskLevel: bucket.metrics.riskLevel,
+          telemetrySource: bucket.telemetrySource,
+          demo: account.demo === 1,
+        });
+      }
+    }
+
+    const candidateForTightest = sorted.find((b) => b.metrics.percentUsed != null || b.metrics.remaining != null) ?? null;
+    if (candidateForTightest) {
+      const m = candidateForTightest.metrics;
+      const candidate = {
+        accountId: account.id,
+        accountLabel: account.label,
+        bucketId: candidateForTightest.id,
+        bucketLabel: candidateForTightest.label,
+        unit: candidateForTightest.unit,
+        telemetrySource: candidateForTightest.telemetrySource,
+        remaining: m.remaining,
+        limit: m.limit,
+        percentUsed: m.percentUsed,
+        etaSecondsToExhaustion: m.etaSecondsToExhaustion,
+        timeUntilResetSeconds: m.timeUntilResetSeconds,
+        riskLevel: m.riskLevel,
+      };
+      if (!tightest || isTighter(candidate, tightest)) tightest = candidate;
+    }
+
+    accountTelemetry.push({
+      id: account.id,
+      slug: account.slug,
+      adapterId: account.adapterId,
+      adapterName: adapter?.displayName || account.adapterId,
+      category: adapter?.category || 'api',
+      description: adapter?.description || '',
+      label: account.label,
+      baseUrl: account.baseUrl,
+      region: account.region,
+      currency: account.currency,
+      tierPreset: account.tierPreset,
+      keyType: account.keyType,
+      projectGroupId: account.projectGroupId,
+      pollIntervalSec: account.pollIntervalSec,
+      isEnabled: account.isEnabled === 1,
+      demo: account.demo === 1,
+      config: like.config,
+      maskedSecrets: maskSecrets(secrets),
+      telemetryModes: adapter?.telemetryModes || [],
+      needsKey: adapter?.needsKey ?? false,
+      docsHint: adapter?.docsHint || '',
+      poller: {
+        lastPollAt: poller.lastPollAt,
+        nextPollAt: poller.nextPollAt,
+        lastError: poller.lastError,
+        failures: poller.failures,
+        stale: poller.stale,
+        lastSuccessAt: poller.lastSuccessAt,
+      },
+      buckets: visibleBuckets,
+      tightestBucket,
+      riskLevel,
+      telemetrySources: sources as TelemetryMode[],
+    });
+  }
+
+  priority.sort((a, b) => a.etaSecondsToExhaustion - b.etaSecondsToExhaustion);
+
+  // 24h usage rollup.
+  const sqlite = getSqlite();
+  const usage24 = sqlite
+    .prepare(
+      `SELECT COUNT(*) as requests,
+              COALESCE(SUM(input_tokens + output_tokens), 0) as tokens,
+              COALESCE(SUM(cost_usd), 0) as spend
+       FROM request_logs WHERE created_at >= ?`,
+    )
+    .get(now - 24 * 3600_000) as { requests: number; tokens: number; spend: number };
+
+  return {
+    serverTime: now,
+    timezone: settings.timezone,
+    accounts: accountTelemetry,
+    summary: {
+      activeProviders: accountTelemetry.filter((a) => a.isEnabled).length,
+      totalProviders: accountTelemetry.length,
+      tightest,
+      alertsFiring: activeAlerts.length,
+      requests24h: usage24?.requests ?? 0,
+      tokens24h: usage24?.tokens ?? 0,
+      spend24h: Number((usage24?.spend ?? 0).toFixed(6)),
+      inFlight: concurrency.total(),
+      peakDeepSeek: isDeepSeekPeak(now),
+      ollamaOffPeak: isOllamaOffPeak(now),
+      utcNow: new Date(now).toISOString(),
+      demoAccounts: accountTelemetry.filter((a) => a.demo).length,
+    },
+    priority,
+    activeAlerts,
+    sseClients: bus.count(),
+  };
+}
+
+function metricsIsExhausting(bucket: BucketTelemetry): boolean {
+  if (bucket.metrics.riskLevel === 'EXHAUSTED') return false;
+  return bucket.metrics.remaining != null && bucket.metrics.remaining > 0;
+}
+
+function isTighter(
+  a: NonNullable<TelemetrySnapshot['summary']['tightest']>,
+  b: NonNullable<TelemetrySnapshot['summary']['tightest']>,
+): boolean {
+  const risk = RISK_ORDER[a.riskLevel] - RISK_ORDER[b.riskLevel];
+  if (risk !== 0) return risk < 0;
+  const etaA = a.etaSecondsToExhaustion ?? Number.POSITIVE_INFINITY;
+  const etaB = b.etaSecondsToExhaustion ?? Number.POSITIVE_INFINITY;
+  if (etaA !== etaB) return etaA < etaB;
+  return (a.percentUsed ?? -1) > (b.percentUsed ?? -1);
+}
+
+// ---------------------------------------------------------------------------
+// Snapshots, pruning and digest
+// ---------------------------------------------------------------------------
+
+let lastSnapshotAt = 0;
+let lastPruneAt = 0;
+let lastDigestDate = '';
+
+/** Persist time-series rollups (at most once per minute) for sparklines and burn-rate history. */
+export function recordSnapshots(db: Db, now = Date.now(), force = false): number {
+  if (!force && now - lastSnapshotAt < 60_000) return 0;
+  lastSnapshotAt = now;
+  const buckets = db.select().from(schema.quotaBuckets).all();
+  let count = 0;
+  for (const bucket of buckets) {
+    db.insert(schema.usageSnapshots)
+      .values({
+        accountId: bucket.accountId,
+        bucketId: bucket.id,
+        ts: now,
+        used: bucket.usedValue,
+        remaining: bucket.remainingValue,
+        limitValue: bucket.limitValue,
+      })
+      .run();
+    count += 1;
+  }
+  return count;
+}
+
+/** Delete old request logs and snapshots according to retention settings. */
+export function pruneOldData(db: Db, now = Date.now(), force = false): void {
+  if (!force && now - lastPruneAt < 3600_000) return;
+  lastPruneAt = now;
+  const { settings } = loadSettings(db);
+  const retentionDays = Math.max(1, Number(settings.retentionDays) || 30);
+  const sqlite = getSqlite();
+  sqlite.prepare('DELETE FROM request_logs WHERE created_at < ? AND demo = 0').run(now - retentionDays * 86_400_000);
+  sqlite.prepare('DELETE FROM usage_snapshots WHERE ts < ?').run(now - 7 * 86_400_000);
+  sqlite.prepare('DELETE FROM alert_events WHERE state = ? AND created_at < ?').run('RESOLVED', now - 30 * 86_400_000);
+}
+
+/** Send the optional daily digest once per day at the configured local hour. */
+export async function runDigestIfDue(db: Db, now = Date.now()): Promise<boolean> {
+  const { settings, secrets } = loadSettings(db);
+  if (!settings.digest.enabled) return false;
+  if (!isEmailConfigured(settings, secrets)) return false;
+  const to = (settings.digest.to || settings.email.to || '').trim();
+  if (!to) return false;
+  const timezone = settings.digest.timezone || settings.timezone || 'Asia/Kolkata';
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: timezone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    hour12: false,
+  }).formatToParts(new Date(now));
+  const map: Record<string, string> = {};
+  for (const p of parts) if (p.type !== 'literal') map[p.type] = p.value;
+  const dateKey = `${map.year}-${map.month}-${map.day}`;
+  const hour = Number(map.hour) % 24;
+  if (hour !== Number(settings.digest.hour) || lastDigestDate === dateKey) return false;
+  lastDigestDate = dateKey;
+
+  const snap = buildTelemetry(db);
+  const top = snap.priority.slice(0, 5);
+  const lines: string[] = [];
+  lines.push(`QuotaWatch daily digest — ${dateKey} (${timezone})`);
+  lines.push('');
+  lines.push(`Active providers: ${snap.summary.activeProviders}`);
+  lines.push(`24h requests: ${snap.summary.requests24h}, tokens: ${snap.summary.tokens24h}, estimated spend: $${snap.summary.spend24h.toFixed(4)}`);
+  lines.push(`Alerts firing: ${snap.summary.alertsFiring}`);
+  lines.push('');
+  lines.push('Top 5 tightest quotas:');
+  if (top.length === 0) {
+    lines.push('  No projected exhaustion right now.');
+  } else {
+    for (const item of top) {
+      lines.push(
+        `  - ${item.accountLabel} · ${item.bucketLabel}: ${item.remaining ?? '—'} ${item.unit} left (${item.percentUsed != null ? item.percentUsed.toFixed(1) + '%' : 'n/a'}), ETA ${formatDuration(item.etaSecondsToExhaustion)}, reset ${formatDuration(item.timeUntilResetSeconds)}`,
+      );
+    }
+  }
+  lines.push('');
+  lines.push('Resets in the next 24h:');
+  const resets: string[] = [];
+  for (const account of snap.accounts) {
+    for (const bucket of account.buckets) {
+      if (bucket.resetAt != null && bucket.resetAt > now && bucket.resetAt <= now + 86_400_000) {
+        resets.push(`  - ${account.label} · ${bucket.label}: in ${formatDuration(Math.floor((bucket.resetAt - now) / 1000))}`);
+      }
+    }
+  }
+  lines.push(...(resets.length > 0 ? resets : ['  No resets scheduled.']));
+
+  const result = await sendEmail(settings, secrets, `QuotaWatch digest — ${dateKey}`, lines.join('\n'), to);
+  return result.ok;
+}
+
+// ---------------------------------------------------------------------------
+// SSE telemetry dirty notifications (debounced)
+// ---------------------------------------------------------------------------
+
+let dirtyTimer: NodeJS.Timeout | null = null;
+
+export function notifyTelemetryDirty(): void {
+  if (dirtyTimer) return;
+  dirtyTimer = setTimeout(() => {
+    dirtyTimer = null;
+    try {
+      bus.emit('telemetry', buildTelemetry(getDb()));
+    } catch {
+      /* ignore */
+    }
+  }, 300);
+  dirtyTimer.unref?.();
+}
+
+export function emitTelemetryNow(db: Db): void {
+  bus.emit('telemetry', buildTelemetry(db));
+}
+
+export { getAdapter };

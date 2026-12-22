@@ -1,0 +1,27 @@
+{
+  "name": "quotawatch",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Self-hostable monitor for AI provider rate limits, quotas and spend",
+  "workspaces": [
+    "apps/server",
+    "apps/web"
+  ],
+  "scripts": {
+    "dev": "concurrently -n server,web -c cyan,magenta \"npm run dev -w @quotawatch/server\" \"npm run dev -w @quotawatch/web\"",
+    "build": "npm run build -w @quotawatch/server && npm run build -w @quotawatch/web",
+    "typecheck": "npm run typecheck -w @quotawatch/server && npm run typecheck -w @quotawatch/web",
+    "test": "npm run test -w @quotawatch/server",
+    "start": "npm run start -w @quotawatch/server",
+    "seed:demo": "npm run seed:demo -w @quotawatch/server",
+    "seed:clear-demo": "npm run seed:clear-demo -w @quotawatch/server",
+    "seed": "npm run seed -w @quotawatch/server"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
