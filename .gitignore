@@ -9,3 +9,8 @@ data/
 .DS_Store
 coverage/
 *.log
+
+# graphify (local code graph; graph.json and GRAPH_REPORT.md are committed)
+graphify-out/cache/
+graphify-out/graph.html
+graphify-out/.graphify_*
