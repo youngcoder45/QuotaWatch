@@ -11,7 +11,6 @@ Start with the root [README](../README.md) for install and run steps.
 | [AUDIT.md](AUDIT.md) | Known gaps, risks and defects found in the 1.0.0 code review, with severity and fixes. |
 | [ROADMAP.md](ROADMAP.md) | Planned work in phases, with acceptance criteria. |
 | [ALL_IN_ONE_PLAN.md](ALL_IN_ONE_PLAN.md) | Direct-first dashboard plan, scope decisions, provider matrix and phases. |
-| [IMPLEMENTATION_PLAN.md](../implementation_plan.md) | Full plan: verified defects, improvements, new features and phased tasks. |
 | [AUDIT.md](AUDIT.md) | Known defects, risks and fixes from the 1.0.0 review. |
 
 Also at the repository root:

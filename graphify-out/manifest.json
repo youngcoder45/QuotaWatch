@@ -601,9 +601,9 @@
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1797960448.5850067,
-    "seen": 1797960470.08778,
-    "ast_hash": "3af11cd7c0c5a795868718bc84f5cd8b",
+    "mtime": 1797961116.6168816,
+    "seen": 1797961123.7431166,
+    "ast_hash": "8c34099bfe2a45b1b469de007ca640d3",
     "semantic_hash": ""
   },
   "apps/web/index.html": {
@@ -637,9 +637,9 @@
     "semantic_hash": ""
   },
   "docs/README.md": {
-    "mtime": 1797960428.2198606,
-    "seen": 1797960470.0877917,
-    "ast_hash": "1dfa0cb89ebd4c2d2e13f4613781cf45",
+    "mtime": 1797961116.6148815,
+    "seen": 1797961123.7431343,
+    "ast_hash": "413fe87f2c3888da8ccd7839f61e862b",
     "semantic_hash": ""
   },
   "docs/ROADMAP.md": {
