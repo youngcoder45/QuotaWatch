@@ -17,9 +17,17 @@ import {
 import { nextResetAt } from '../engine/windows';
 import { forgetAccount, pollAccount, rescheduleAccount } from '../poller';
 import { pollingControl } from '../lib/runtimeState';
-import { bodyJson, isLoopbackIp, slugify, asBool, asNumber } from '../lib/http';
+import { bodyJson, isLoopbackRequest, slugify, asBool, asNumber } from '../lib/http';
 import { extractJsonPath } from '../lib/pricing';
+import { redactConfigForClient } from '../lib/settings';
+import { assertSafeOutboundUrl, OutboundUrlError } from '../lib/outbound';
 import { requireAuth } from './auth';
+
+const VALID_TELEMETRY_SOURCES = new Set(['LIVE_API', 'LIVE_HEADER', 'PROXY_METER', 'LOCAL_DAEMON', 'MANUAL']);
+const VALID_WINDOW_KINDS = new Set([
+  'rolling_1m', 'rolling_5m', 'rolling_10m', 'rolling_1h', 'rolling_5h', 'rolling_24h',
+  'rolling_7d', 'fixed_daily_utc', 'fixed_daily_pt', 'weekly_monday_utc', 'monthly_cycle_day', 'manual',
+]);
 
 function publicAccount(row: ProviderAccountRow) {
   const secrets = decryptJson<Record<string, string>>(row.encryptedSecretsJson);
@@ -36,7 +44,7 @@ function publicAccount(row: ProviderAccountRow) {
     projectGroupId: row.projectGroupId,
     pollIntervalSec: row.pollIntervalSec,
     isEnabled: row.isEnabled === 1,
-    config: parseJson<Record<string, any>>(row.configJson, {}),
+    config: redactConfigForClient(parseJson<Record<string, any>>(row.configJson, {})),
     maskedSecrets: maskSecrets(secrets),
     demo: row.demo === 1,
     createdAt: row.createdAt,
@@ -84,17 +92,38 @@ function uniqueSlug(db: Db, base: string): string {
   return candidate;
 }
 
+function moveConfigSecrets(secrets: Record<string, string>, config: Record<string, any>): boolean {
+  // Token-like config fields are stored in encrypted secrets, never plain config.
+  const token = config.localConnectorToken;
+  if (typeof token === 'string' && token.trim() !== '' && !token.startsWith('••••')) {
+    if (!secrets.localConnectorToken) secrets.localConnectorToken = token.trim();
+    delete config.localConnectorToken;
+    return true;
+  }
+  if (typeof token === 'string' && token.startsWith('••••')) {
+    delete config.localConnectorToken;
+    return true;
+  }
+  return false;
+}
+
 function splitSecretsAndConfig(adapter: ReturnType<typeof getAdapter>, inputSecrets: Record<string, unknown>, config: Record<string, any>) {
   const secrets: Record<string, string> = {};
   const nextConfig = { ...config };
   for (const [key, value] of Object.entries(inputSecrets || {})) {
     if (typeof value !== 'string') continue;
     if (key.startsWith('config.')) {
-      nextConfig[key.slice('config.'.length)] = value;
+      const inner = key.slice('config.'.length);
+      if (inner === 'localConnectorToken') {
+        if (value.trim() !== '' && !value.startsWith('••••')) secrets.localConnectorToken = value.trim();
+      } else {
+        nextConfig[inner] = value;
+      }
     } else if (value.trim() !== '') {
       secrets[key] = value.trim();
     }
   }
+  moveConfigSecrets(secrets, nextConfig);
   void adapter;
   return { secrets, config: nextConfig };
 }
@@ -171,12 +200,60 @@ export function registerAccountRoutes(app: FastifyInstance, db: Db): void {
     }
   });
 
-  // Poll every enabled non-demo account now.
+  // Poll every enabled non-demo account now (bounded parallel workers, per-account timeout and results).
   app.post('/api/poll-all', auth, async () => {
     const rows = db.select().from(schema.providerAccounts).all().filter((a) => a.isEnabled === 1 && a.demo !== 1);
-    const results = await Promise.allSettled(rows.map((a) => pollAccount(a.id, { manual: true, db })));
-    const failed = results.filter((r) => r.status === 'rejected' || (r.status === 'fulfilled' && !r.value.ok)).length;
-    return { ok: true, count: rows.length, failed };
+    const startedAt = Date.now();
+    const outcomes: Array<{
+      accountId: string;
+      label: string;
+      ok: boolean;
+      snapshots?: number;
+      error?: string;
+      alreadyRunning?: boolean;
+    }> = new Array(rows.length);
+    let cursor = 0;
+    async function worker(): Promise<void> {
+      for (;;) {
+        const index = cursor++;
+        if (index >= rows.length) return;
+        const account = rows[index];
+        const timeoutMs = 60_000;
+        let timer: NodeJS.Timeout | null = null;
+        try {
+          const value = await Promise.race([
+            pollAccount(account.id, { manual: true, db }),
+            new Promise<{ ok: false; error: string; snapshots?: number }>((resolve) => {
+              timer = setTimeout(() => resolve({ ok: false, error: `Poll timed out after ${timeoutMs / 1000}s` }), timeoutMs);
+            }),
+          ]);
+          const alreadyRunning = !value.ok && /already in progress/i.test(value.error || '');
+          outcomes[index] = {
+            accountId: account.id,
+            label: account.label,
+            ok: value.ok,
+            snapshots: value.snapshots,
+            error: value.error,
+            ...(alreadyRunning ? { alreadyRunning: true } : {}),
+          };
+        } catch (error: any) {
+          outcomes[index] = {
+            accountId: account.id,
+            label: account.label,
+            ok: false,
+            error: String(error?.message || error),
+          };
+        } finally {
+          if (timer) clearTimeout(timer);
+        }
+      }
+    }
+    const workerCount = Math.min(4, Math.max(1, rows.length));
+    await Promise.all(Array.from({ length: workerCount }, () => worker()));
+    const results = outcomes.filter(Boolean);
+    const alreadyRunning = results.filter((r) => r.alreadyRunning).length;
+    const failed = results.filter((r) => !r.ok && !r.alreadyRunning).length;
+    return { ok: true, count: rows.length, failed, alreadyRunning, durationMs: Date.now() - startedAt, results };
   });
 
   app.get('/api/polling', auth, async () => ({ paused: pollingControl.paused }));
@@ -294,6 +371,18 @@ export function registerAccountRoutes(app: FastifyInstance, db: Db): void {
         }
       }
     }
+    // Legacy config token (Antigravity) moves into encrypted secrets on any save.
+    if (moveConfigSecrets(nextSecrets, nextConfig)) secretsChanged = true;
+    // Also move any localConnectorToken that arrived inside body.config.
+    if (nextConfig.localConnectorToken !== undefined) {
+      const tokenValue = nextConfig.localConnectorToken;
+      if (typeof tokenValue === 'string' && tokenValue.trim() !== '' && !tokenValue.startsWith('••••')) {
+        nextSecrets.localConnectorToken = tokenValue.trim();
+        secretsChanged = true;
+      }
+      delete nextConfig.localConnectorToken;
+      secretsChanged = true;
+    }
     const cols = applyConfigToColumns(row.adapterId, nextConfig, {
       keyType: body.keyType != null ? String(body.keyType) : row.keyType,
       tierPreset: body.tierPreset != null ? String(body.tierPreset) : row.tierPreset,
@@ -382,15 +471,26 @@ export function registerAccountRoutes(app: FastifyInstance, db: Db): void {
     }
   });
 
-  // Recreate buckets from adapter presets.
+  // Recreate buckets from adapter presets. Manual override buckets are kept.
   app.post('/api/accounts/:id/reset-presets', auth, async (req, reply) => {
     const { id } = req.params as { id: string };
     const row = db.select().from(schema.providerAccounts).where(eq(schema.providerAccounts.id, id)).get();
     if (!row) return reply.code(404).send({ error: 'not_found', message: 'Provider not found.' });
-    getSqlite().prepare('DELETE FROM quota_buckets WHERE account_id = ?').run(id);
+    const buckets = db.select().from(schema.quotaBuckets).where(eq(schema.quotaBuckets.accountId, id)).all();
+    const removable = buckets.filter((b) => b.manualOverride !== 1);
+    const keptOverrides = buckets.length - removable.length;
+    const sqlite = getSqlite();
+    const reset = sqlite.transaction(() => {
+      for (const bucket of removable) {
+        sqlite.prepare('DELETE FROM usage_snapshots WHERE bucket_id = ?').run(bucket.id);
+        sqlite.prepare('DELETE FROM alert_rules WHERE bucket_id = ?').run(bucket.id);
+        sqlite.prepare('DELETE FROM quota_buckets WHERE id = ?').run(bucket.id);
+      }
+    });
+    reset();
     const count = seedAccountBuckets(db, row);
     notifyTelemetryDirty();
-    return { ok: true, bucketsSeeded: count };
+    return { ok: true, bucketsSeeded: count, keptOverrides };
   });
 
   // ---- Buckets ------------------------------------------------------------
@@ -400,6 +500,34 @@ export function registerAccountRoutes(app: FastifyInstance, db: Db): void {
     if (!bucket) return reply.code(404).send({ error: 'not_found', message: 'Bucket not found.' });
     const body = bodyJson(req);
     const now = Date.now();
+    if (body.telemetrySource !== undefined) {
+      const source = String(body.telemetrySource);
+      if (!VALID_TELEMETRY_SOURCES.has(source)) {
+        return reply.code(400).send({ error: 'bad_telemetry_source', message: 'telemetrySource is not a valid source.' });
+      }
+    }
+    if (body.resetRule !== undefined) {
+      if (typeof body.resetRule !== 'object' || body.resetRule === null || Array.isArray(body.resetRule)) {
+        return reply.code(400).send({ error: 'bad_reset_rule', message: 'resetRule must be an object.' });
+      }
+      if (body.resetRule.type !== undefined && !VALID_WINDOW_KINDS.has(String(body.resetRule.type))) {
+        return reply.code(400).send({ error: 'bad_reset_rule', message: 'resetRule.type is not a valid window.' });
+      }
+      if (body.resetRule.resetDayOfMonth !== undefined) {
+        const day = Number(body.resetRule.resetDayOfMonth);
+        if (!Number.isInteger(day) || day < 1 || day > 31) {
+          return reply.code(400).send({ error: 'bad_reset_rule', message: 'resetDayOfMonth must be an integer from 1 to 31.' });
+        }
+      }
+    }
+    for (const field of ['limitValue', 'usedValue', 'remainingValue', 'resetAt'] as const) {
+      const raw = body[field];
+      if (raw === undefined || raw === null || raw === '') continue;
+      const n = Number(raw);
+      if (!Number.isFinite(n) || n < 0) {
+        return reply.code(400).send({ error: 'bad_number', message: `${field} must be a non-negative number or null.` });
+      }
+    }
     let limit = bucket.limitValue;
     let used = bucket.usedValue;
     let remaining = bucket.remainingValue;
@@ -530,69 +658,73 @@ export function registerAccountRoutes(app: FastifyInstance, db: Db): void {
     const now = Date.now();
     const from = now - hours * 3600_000;
     const sqlite = getSqlite();
-    const logs = sqlite
+    // Aggregate in SQL instead of loading every log row into memory.
+    const totalsRow = sqlite
       .prepare(
-        `SELECT status_code as statusCode, error_class as errorClass, input_tokens as inputTokens, output_tokens as outputTokens,
-                cached_tokens as cachedTokens, cost_usd as costUsd, latency_ms as latencyMs, ttft_ms as ttftMs, created_at as createdAt
-         FROM request_logs WHERE account_id = ? AND created_at >= ? ORDER BY created_at ASC`,
+        `SELECT COUNT(*) as requests,
+                COALESCE(SUM(input_tokens), 0) as inputTokens,
+                COALESCE(SUM(output_tokens), 0) as outputTokens,
+                COALESCE(SUM(cached_tokens), 0) as cachedTokens,
+                COALESCE(SUM(cost_usd), 0) as costUsd,
+                COALESCE(SUM(input_tokens + cached_tokens), 0) as cacheDenom,
+                COALESCE(SUM(CASE WHEN status_code >= 400 THEN 1 ELSE 0 END), 0) as errors
+         FROM request_logs WHERE account_id = ? AND created_at >= ?`,
+      )
+      .get(id, from) as any;
+    const statusRows = sqlite
+      .prepare('SELECT status_code as statusCode, COUNT(*) as c FROM request_logs WHERE account_id = ? AND created_at >= ? GROUP BY status_code')
+      .all(id, from) as Array<{ statusCode: number; c: number }>;
+    const statusBreakdown: Record<string, number> = {};
+    for (const row of statusRows) statusBreakdown[String(row.statusCode)] = row.c;
+    const errorRows = sqlite
+      .prepare(
+        "SELECT COALESCE(error_class, 'unknown') as errorClass, COUNT(*) as c FROM request_logs WHERE account_id = ? AND created_at >= ? AND status_code >= 400 GROUP BY COALESCE(error_class, 'unknown')",
+      )
+      .all(id, from) as Array<{ errorClass: string; c: number }>;
+    const errorBreakdown: Record<string, number> = {};
+    for (const row of errorRows) errorBreakdown[String(row.errorClass)] = row.c;
+    const seriesRows = sqlite
+      .prepare(
+        `SELECT CAST(created_at / 300000 AS INTEGER) * 300000 as ts,
+                COUNT(*) as requests,
+                COALESCE(SUM(input_tokens + output_tokens), 0) as tokens,
+                COALESCE(SUM(cost_usd), 0) as costUsd,
+                COALESCE(SUM(CASE WHEN status_code >= 400 THEN 1 ELSE 0 END), 0) as errors,
+                COALESCE(SUM(cached_tokens), 0) as cached,
+                COALESCE(SUM(input_tokens), 0) as input
+         FROM request_logs WHERE account_id = ? AND created_at >= ?
+         GROUP BY ts ORDER BY ts ASC`,
       )
       .all(id, from) as any[];
-
-    let tokens = 0;
-    let cached = 0;
-    let input = 0;
-    let cost = 0;
-    let errors = 0;
-    let cacheDenom = 0;
-    const statusBreakdown: Record<string, number> = {};
-    const errorBreakdown: Record<string, number> = {};
-    const latencies: number[] = [];
-    const ttfts: number[] = [];
-    const seriesMap = new Map<number, { ts: number; requests: number; tokens: number; costUsd: number; errors: number; cached: number; input: number }>();
-
-    for (const log of logs) {
-      const t = (log.inputTokens || 0) + (log.outputTokens || 0);
-      tokens += t;
-      cached += log.cachedTokens || 0;
-      input += log.inputTokens || 0;
-      cacheDenom += (log.inputTokens || 0) + (log.cachedTokens || 0);
-      cost += log.costUsd || 0;
-      statusBreakdown[String(log.statusCode)] = (statusBreakdown[String(log.statusCode)] || 0) + 1;
-      if (log.statusCode >= 400) {
-        errors += 1;
-        errorBreakdown[log.errorClass || 'unknown'] = (errorBreakdown[log.errorClass || 'unknown'] || 0) + 1;
-      }
-      if (log.latencyMs != null) latencies.push(log.latencyMs);
-      if (log.ttftMs != null) ttfts.push(log.ttftMs);
-      const bucketTs = Math.floor(log.createdAt / 300_000) * 300_000;
-      let s = seriesMap.get(bucketTs);
-      if (!s) {
-        s = { ts: bucketTs, requests: 0, tokens: 0, costUsd: 0, errors: 0, cached: 0, input: 0 };
-        seriesMap.set(bucketTs, s);
-      }
-      s.requests += 1;
-      s.tokens += t;
-      s.costUsd += log.costUsd || 0;
-      s.cached += log.cachedTokens || 0;
-      s.input += log.inputTokens || 0;
-      if (log.statusCode >= 400) s.errors += 1;
-    }
-
-    const series = [...seriesMap.values()].sort((a, b) => a.ts - b.ts).map((s) => ({
+    const series = seriesRows.map((s) => ({
       ts: s.ts,
       requests: s.requests,
       tokens: s.tokens,
-      costUsd: Number(s.costUsd.toFixed(6)),
+      costUsd: Number(Number(s.costUsd || 0).toFixed(6)),
       errors: s.errors,
       cacheHitRate: s.input + s.cached > 0 ? s.cached / (s.input + s.cached) : null,
     }));
+    const latencyRows = sqlite
+      .prepare('SELECT latency_ms as latencyMs, ttft_ms as ttftMs FROM request_logs WHERE account_id = ? AND created_at >= ?')
+      .all(id, from) as Array<{ latencyMs: number | null; ttftMs: number | null }>;
+    const latencies: number[] = [];
+    const ttfts: number[] = [];
+    for (const row of latencyRows) {
+      if (row.latencyMs != null) latencies.push(row.latencyMs);
+      if (row.ttftMs != null) ttfts.push(row.ttftMs);
+    }
 
+    const input = Number(totalsRow?.inputTokens || 0);
+    const output = Number(totalsRow?.outputTokens || 0);
+    const cached = Number(totalsRow?.cachedTokens || 0);
+    const cacheDenom = Number(totalsRow?.cacheDenom || 0);
+    const cost = Number(totalsRow?.costUsd || 0);
     return {
       hours,
       totals: {
-        requests: logs.length,
-        errors,
-        tokens,
+        requests: Number(totalsRow?.requests || 0),
+        errors: Number(totalsRow?.errors || 0),
+        tokens: input + output,
         costUsd: Number(cost.toFixed(6)),
         cacheHitRate: cacheDenom > 0 ? cached / cacheDenom : null,
       },
@@ -611,6 +743,13 @@ export function registerAccountRoutes(app: FastifyInstance, db: Db): void {
     if (!/^https?:\/\//i.test(url)) {
       return reply.code(400).send({ ok: false, error: 'URL must start with http:// or https://' });
     }
+    let safeUrl: URL;
+    try {
+      safeUrl = await assertSafeOutboundUrl(url);
+    } catch (error: any) {
+      const message = error instanceof OutboundUrlError ? error.message : String(error?.message || error);
+      return reply.code(400).send({ ok: false, error: `URL blocked: ${message}` });
+    }
     const authType = String(body.authType || 'bearer');
     const apiKey = String(body.apiKey || '').trim();
     const headers: Record<string, string> = { 'User-Agent': 'quotawatch/1.0' };
@@ -627,8 +766,11 @@ export function registerAccountRoutes(app: FastifyInstance, db: Db): void {
     try {
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 10_000);
-      const res = await fetch(url, { headers, signal: controller.signal });
+      const res = await fetch(safeUrl.toString(), { headers, signal: controller.signal, redirect: 'manual' });
       clearTimeout(timeout);
+      if (res.status >= 300 && res.status < 400) {
+        return reply.code(400).send({ ok: false, status: res.status, found: false, extracted: null, sample: '', error: 'Redirects are not allowed for extraction tests.' });
+      }
       const text = await res.text();
       let json: any = null;
       try {
@@ -667,14 +809,15 @@ export function registerAccountRoutes(app: FastifyInstance, db: Db): void {
     if (config.localConnectorEnabled !== true) {
       return reply.code(403).send({ error: 'connector_disabled', message: 'Local connector is disabled for this account.' });
     }
-    const expectedToken = String(config.localConnectorToken || '');
+    const secrets = decryptJson<Record<string, string>>(account.encryptedSecretsJson);
+    const expectedToken = String(secrets.localConnectorToken || config.localConnectorToken || '');
     const providedToken = String(body.token || req.headers['x-quotawatch-token'] || '');
     if (expectedToken) {
       if (!providedToken || !safeEqual(expectedToken, providedToken)) {
         return reply.code(401).send({ error: 'bad_token', message: 'Invalid local connector token.' });
       }
-    } else if (!isLoopbackIp(req.ip)) {
-      return reply.code(403).send({ error: 'local_only', message: 'Local connector requests must come from 127.0.0.1 or set a connector token.' });
+    } else if (!isLoopbackRequest(req)) {
+      return reply.code(403).send({ error: 'local_only', message: 'Local connector requests must come from 127.0.0.1 (direct) or set a connector token.' });
     }
 
     const now = Date.now();
