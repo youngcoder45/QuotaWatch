@@ -1359,11 +1359,7 @@ export interface TelemetrySnapshot {
   sseClients: number;
 }
 
-function sparklineForBucket(db: Db, bucketId: string, now: number): number[] {
-  const sqlite = getSqlite();
-  const rows = sqlite
-    .prepare('SELECT ts, used, remaining FROM usage_snapshots WHERE bucket_id = ? AND ts >= ? AND ts <= ? ORDER BY ts ASC')
-    .all(bucketId, now - 60 * 60_000, now) as { ts: number; used: number | null; remaining: number | null }[];
+function sparklineFromRows(rows: Array<{ ts: number; used: number | null; remaining: number | null }>): number[] {
   if (rows.length === 0) return [];
   const step = Math.max(1, Math.ceil(rows.length / 60));
   const out: number[] = [];
@@ -1375,17 +1371,52 @@ function sparklineForBucket(db: Db, bucketId: string, now: number): number[] {
   return out;
 }
 
+/** One snapshot query per account instead of one per bucket. */
+function sparklinesForAccount(db: Db, accountId: string, now: number): Map<string, number[]> {
+  const sqlite = getSqlite();
+  const rows = sqlite
+    .prepare(
+      'SELECT bucket_id as bucketId, ts, used, remaining FROM usage_snapshots WHERE account_id = ? AND ts >= ? AND ts <= ? ORDER BY bucket_id, ts ASC',
+    )
+    .all(accountId, now - 60 * 60_000, now) as Array<{ bucketId: string; ts: number; used: number | null; remaining: number | null }>;
+  const grouped = new Map<string, Array<{ ts: number; used: number | null; remaining: number | null }>>();
+  for (const row of rows) {
+    const list = grouped.get(row.bucketId);
+    if (list) list.push(row);
+    else grouped.set(row.bucketId, [row]);
+  }
+  const out = new Map<string, number[]>();
+  for (const [bucketId, pts] of grouped) out.set(bucketId, sparklineFromRows(pts));
+  return out;
+}
+
 export function buildTelemetry(db: Db): TelemetrySnapshot {
   const now = Date.now();
   const { settings } = loadSettings(db);
   const accounts = db.select().from(schema.providerAccounts).all();
   const buckets = db.select().from(schema.quotaBuckets).all();
-  const activeAlerts = db
-    .select()
-    .from(schema.alertEvents)
+  const activeAlerts = getSqlite()
+    .prepare("SELECT * FROM alert_events WHERE state = 'FIRING' ORDER BY created_at DESC")
     .all()
-    .filter((e) => e.state === 'FIRING')
-    .sort((a, b) => b.createdAt - a.createdAt);
+    .map((row: any) => ({
+      id: row.id,
+      dedupKey: row.dedup_key,
+      ruleId: row.rule_id,
+      accountId: row.account_id,
+      bucketId: row.bucket_id,
+      severity: row.severity,
+      state: row.state,
+      ruleType: row.rule_type,
+      title: row.title,
+      body: row.body,
+      channelsSentJson: row.channels_sent_json,
+      ackedAt: row.acked_at,
+      silencedUntil: row.silenced_until,
+      deliverAfter: row.deliver_after,
+      resolvedBy: row.resolved_by,
+      createdAt: row.created_at,
+      resolvedAt: row.resolved_at,
+    })) as AlertEventRow[];
 
   const accountTelemetry: AccountTelemetry[] = [];
   const priority: TelemetrySnapshot['priority'] = [];
@@ -1407,6 +1438,7 @@ export function buildTelemetry(db: Db): TelemetrySnapshot {
     const like = accountRowToLike(account);
     const poller = getPollerState(account.id);
     const accountBuckets = buckets.filter((b) => b.accountId === account.id);
+    const sparklines = sparklinesForAccount(db, account.id, now);
 
     const bucketTelemetry: BucketTelemetry[] = accountBuckets.map((bucket) => {
       const meta = rawMetaOf(bucket);
@@ -1430,7 +1462,7 @@ export function buildTelemetry(db: Db): TelemetrySnapshot {
         rawMetadata: meta,
         updatedAt: bucket.updatedAt,
         metrics,
-        sparkline: sparklineForBucket(db, bucket.id, now),
+        sparkline: sparklines.get(bucket.id) ?? [],
         isPlaceholder: meta.placeholder === true && bucket.limitValue == null && bucket.usedValue == null,
       };
     });
@@ -1506,7 +1538,7 @@ export function buildTelemetry(db: Db): TelemetrySnapshot {
       pollIntervalSec: account.pollIntervalSec,
       isEnabled: account.isEnabled === 1,
       demo: account.demo === 1,
-      config: like.config,
+      config: redactConfigForClient(like.config),
       maskedSecrets: maskSecrets(secrets),
       telemetryModes: adapter?.telemetryModes || [],
       needsKey: adapter?.needsKey ?? false,

@@ -3,7 +3,8 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { ProviderAccountRow } from '../db/schema';
 import type { ClassifiedError, HeadersLike, ParsedLimitSignal, ProviderAdapter, UsageNumbers } from '../providers/types';
 import { getAdapter, resolveUpstreamBase } from '../providers/registry';
-import { decryptJson } from '../crypto/vault';
+import { decryptJson, safeEqual } from '../crypto/vault';
+import { isLoopbackRequest } from '../lib/http';
 import { concurrency } from './concurrency';
 import {
   SseUsageParser,
@@ -86,6 +87,29 @@ function pruneRetryCache(now: number): void {
   for (const [key, entry] of retryCache) {
     if (now - entry.at > 15_000) retryCache.delete(key);
   }
+}
+
+setInterval(() => pruneRetryCache(Date.now()), 30_000).unref?.();
+
+const PROXY_METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']);
+
+/** Loopback clients need no key. Non-loopback clients must send x-quotawatch-proxy-key = QUOTAWATCH_PROXY_TOKEN. */
+function proxyAuthorized(req: FastifyRequest): { ok: boolean; message?: string } {
+  if (isLoopbackRequest(req)) return { ok: true };
+  const expected = process.env.QUOTAWATCH_PROXY_TOKEN?.trim();
+  if (!expected) {
+    return { ok: false, message: 'Remote proxy access is disabled. Set QUOTAWATCH_PROXY_TOKEN on the server.' };
+  }
+  const provided = String(req.headers['x-quotawatch-proxy-key'] || '');
+  if (!provided || !safeEqual(expected, provided)) {
+    return { ok: false, message: 'Invalid or missing x-quotawatch-proxy-key header.' };
+  }
+  return { ok: true };
+}
+
+function maxResponseBytes(): number {
+  const mb = Number(process.env.QUOTAWATCH_PROXY_MAX_RESPONSE_MB || 50);
+  return Math.max(1, Number.isFinite(mb) ? mb : 50) * 1024 * 1024;
 }
 
 const HOP_BY_HOP = new Set([
@@ -219,6 +243,8 @@ function filteredResponseHeaders(upstreamHeaders: Headers): Record<string, strin
   upstreamHeaders.forEach((value, key) => {
     const lower = key.toLowerCase();
     if (HOP_BY_HOP.has(lower)) return;
+    // Never forward upstream cookies onto the dashboard origin.
+    if (lower === 'set-cookie' || lower === 'set-cookie2') return;
     out[key] = value;
   });
   return out;
@@ -235,6 +261,15 @@ function parseClientBody(rawBody: Buffer | undefined): { text: string; json: any
 export function createProxyHandler(deps: ProxyDeps) {
   return async function proxyHandler(req: FastifyRequest, reply: FastifyReply): Promise<void> {
     const startedAt = Date.now();
+    if (!PROXY_METHODS.has(req.method.toUpperCase())) {
+      reply.code(405).send({ error: { message: `Method ${req.method} is not allowed on the proxy`, type: 'quotawatch_proxy_error' } });
+      return;
+    }
+    const access = proxyAuthorized(req);
+    if (!access.ok) {
+      reply.code(401).send({ error: { message: access.message, type: 'quotawatch_proxy_error' } });
+      return;
+    }
     const params = req.params as { slug?: string; '*': string };
     const slug = params.slug || '';
     const account = deps.getAccountBySlug(slug);
@@ -313,7 +348,8 @@ export function createProxyHandler(deps: ProxyDeps) {
       .digest('hex');
     const nowForRetry = Date.now();
     pruneRetryCache(nowForRetry);
-    const previous = retryCache.get(payloadHash);
+    const retryKey = `${account.id}:${payloadHash}`;
+    const previous = retryCache.get(retryKey);
     const isRetry = !!(
       previous &&
       nowForRetry - previous.at <= 10_000 &&
@@ -461,6 +497,7 @@ export function createProxyHandler(deps: ProxyDeps) {
         const parser = new SseUsageParser();
         const reader = upstreamRes.body?.getReader();
         let abortedStream = false;
+        let streamError: string | null = null;
         if (reader) {
           try {
             for (;;) {
@@ -482,11 +519,10 @@ export function createProxyHandler(deps: ProxyDeps) {
                 }
               }
             }
-          } catch (error) {
-            if (clientAborted) {
-              abortedStream = true;
-            } else {
-              abortedStream = true;
+          } catch (error: any) {
+            abortedStream = true;
+            if (!clientAborted) {
+              streamError = String(error?.message || error).slice(0, 500);
             }
           }
         }
@@ -501,9 +537,25 @@ export function createProxyHandler(deps: ProxyDeps) {
         costUsdOverride = fin.costUsd;
         costMicroOverride = fin.costMicrodollars;
         parsedSignals = safeParseHeaders(adapter, upstreamRes.headers, model, statusCode, null, accountLike(account));
+        if (streamError) {
+          classified = { ...(classified || adapter.classifyError(statusCode, null, upstreamRes.headers)), class: 'upstream_stream', message: `Upstream stream error: ${streamError}` };
+        }
       } else {
         // Non-streaming response: collect, parse usage, then send the exact bytes.
+        const limitBytes = maxResponseBytes();
+        const declaredLength = Number(upstreamRes.headers.get('content-length') || 0);
+        if (declaredLength > limitBytes) {
+          try {
+            await upstreamRes.body?.cancel();
+          } catch {
+            /* ignore */
+          }
+          throw new Error(`Upstream response is larger than ${Math.round(limitBytes / 1024 / 1024)} MB`);
+        }
         const buffer = Buffer.from(await upstreamRes.arrayBuffer());
+        if (buffer.length > limitBytes) {
+          throw new Error(`Upstream response is larger than ${Math.round(limitBytes / 1024 / 1024)} MB`);
+        }
         const text = buffer.toString('utf8');
         let json = parseJsonLoose(text);
         if (!model && json) model = extractModelFromResponse(json);
@@ -549,9 +601,9 @@ export function createProxyHandler(deps: ProxyDeps) {
 
       // Remember 429 / 5xx for double-count / retry detection.
       if (statusCode === 429 || statusCode >= 500) {
-        retryCache.set(payloadHash, { status: statusCode, at: Date.now() });
+        retryCache.set(retryKey, { status: statusCode, at: Date.now() });
       } else {
-        retryCache.delete(payloadHash);
+        retryCache.delete(retryKey);
       }
 
       releaseConcurrency();
@@ -584,6 +636,42 @@ export function createProxyHandler(deps: ProxyDeps) {
       await deps.handleRequestComplete({ account, adapter, log, signals: parsedSignals, classified });
     } catch (error: any) {
       releaseConcurrency();
+      if (clientAborted && !responseFinished) {
+        // Client disconnected before upstream headers: record the aborted request.
+        responseFinished = true;
+        const finishedAt = Date.now();
+        const log = buildLog({
+          account,
+          startedAt,
+          finishedAt,
+          model,
+          endpoint: subPath,
+          isStream: false,
+          statusCode: 499,
+          errorClass: 'client_abort',
+          errorCode: 'client_aborted',
+          errorMessage: 'Client disconnected before the upstream response started',
+          retryAfterSec: null,
+          isRetry,
+          isEstimated: false,
+          isAborted: true,
+          usage: usageNumbers,
+          costUsd: 0,
+          costMicrodollars: 0,
+          neuronsEst: 0,
+          ttftMs: null,
+          upstreamRequestId: null,
+          headers: {},
+          isByok: false,
+          clientRequestId,
+        });
+        try {
+          await deps.handleRequestComplete({ account, adapter, log, signals: [], classified: null });
+        } catch {
+          /* ignore logging errors */
+        }
+        return;
+      }
       responseFinished = true;
       if (!reply.sent && !reply.raw.headersSent) {
         reply.code(502).send({ error: { message: `Proxy error: ${String(error?.message || error)}`, type: 'quotawatch_proxy_error' } });
