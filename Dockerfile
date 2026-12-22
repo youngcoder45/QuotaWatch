@@ -1,6 +1,6 @@
 # QuotaWatch — single-container image (Fastify API + proxy + built web UI)
 # Build: docker build -t quotawatch .
-FROM node:22-bookworm-slim AS build
+FROM node:26-bookworm-slim AS build
 
 WORKDIR /app
 RUN apt-get update \
@@ -15,7 +15,7 @@ RUN npm ci
 COPY . .
 RUN npm run build
 
-FROM node:22-bookworm-slim AS runtime
+FROM node:26-bookworm-slim AS runtime
 
 WORKDIR /app
 ENV NODE_ENV=production \
