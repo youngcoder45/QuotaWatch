@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `e6adddb8`
+- Built from commit: `662fd459`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -301,16 +301,16 @@ Nodes (4): secret-scan, name, runs-on, timeout-minutes
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `jobs` connect `ci.yml` to `checks`, `docker`, `secret-scan`?**
-  _High betweenness centrality (0.020) - this node is a cross-community bridge._
+  _High betweenness centrality (0.022) - this node is a cross-community bridge._
 - **Are the 3 inferred relationships involving `createProxyHandler()` (e.g. with `.feed()` and `.finish()`) actually correct?**
   _`createProxyHandler()` has 3 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `RFC-3339` to the rest of the system?**
   _1 weakly-connected nodes found - possible missing edges._
 - **Should `registry.ts` be split into smaller, more focused modules?**
   _Cohesion score 0.06346708628376606 - nodes in this community are weakly interconnected._
-- **Why does `fastify` connect `db/index.ts` to `handler.ts`, `server/package.json`, `src/index.ts`, `routes/settings.ts`, `auth.ts`, `accounts.ts`, `alerts.ts`, `logs.ts`?**
-  _High betweenness centrality (0.019) - this node is a cross-community bridge._
+- **Why does `drizzle-orm` connect `db/index.ts` to `handler.ts`, `monitor.ts`, `poller/index.ts`, `server/package.json`, `src/index.ts`, `routes/settings.ts`, `auth.ts`, `accounts.ts`, `alerts.ts`?**
+  _High betweenness centrality (0.017) - this node is a cross-community bridge._
 - **Should `handler.ts` be split into smaller, more focused modules?**
   _Cohesion score 0.056535504296698326 - nodes in this community are weakly interconnected._
-- **Why does `drizzle-orm` connect `db/index.ts` to `handler.ts`, `monitor.ts`, `poller/index.ts`, `server/package.json`, `src/index.ts`, `routes/settings.ts`, `auth.ts`, `accounts.ts`, `alerts.ts`?**
-  _High betweenness centrality (0.019) - this node is a cross-community bridge._
+- **Why does `vitest` connect `migrate.ts` to `registry.ts`, `handler.ts`, `server/package.json`, `evaluator.ts`, `windows.ts`, `db/index.ts`, `vault.ts`, `outbound.ts`?**
+  _High betweenness centrality (0.010) - this node is a cross-community bridge._

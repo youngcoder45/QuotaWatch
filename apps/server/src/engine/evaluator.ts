@@ -46,6 +46,17 @@ export function inQuietHours(now: number, quiet: QuietHoursConfig | null | undef
   return current >= start || current < end;
 }
 
+/** Epoch ms when the current quiet-hours window ends (next occurrence of quiet.end). */
+export function quietHoursEnd(now: number, quiet: QuietHoursConfig | null | undefined): number {
+  if (!quiet || !quiet.enabled) return now;
+  const end = parseHHMM(quiet.end);
+  if (end == null) return now;
+  const current = localMinutes(now, quiet.timezone || 'Asia/Kolkata');
+  let delta = (end - current + 1440) % 1440;
+  if (delta === 0) delta = 1440;
+  return now + delta * 60_000;
+}
+
 export function cooldownKey(accountId: string, bucketId: string | null, ruleType: string, severity: string): string {
   return `${accountId}:${bucketId ?? '*'}:${ruleType}:${severity}`;
 }

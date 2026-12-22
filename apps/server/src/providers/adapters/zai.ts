@@ -81,8 +81,8 @@ const zai: ProviderAdapter = {
         windowKind: 'rolling_5h',
         limit: tier.fiveHour,
         unit: 'credits',
-        telemetrySource: 'PROXY_METER',
-        rawMetadata: { tier: tierOf(account), offPeakMultiplier: account.config?.offPeakMultiplier ?? 0.67, unofficialNote: 'Preset pool; edit if your plan differs' },
+        telemetrySource: 'LIVE_API',
+        rawMetadata: { tier: tierOf(account), offPeakMultiplier: account.config?.offPeakMultiplier ?? 0.67, unofficialNote: 'Preset pool; edit if your plan differs. Plan credits come from the live poller, not proxy USD cost.' },
       }),
       preset({
         label: 'Coding Plan credits — 7d window',
@@ -91,7 +91,7 @@ const zai: ProviderAdapter = {
         windowKind: 'weekly_monday_utc',
         limit: tier.weekly,
         unit: 'credits',
-        telemetrySource: 'PROXY_METER',
+        telemetrySource: 'LIVE_API',
         rawMetadata: { tier: tierOf(account), offPeakMultiplier: account.config?.offPeakMultiplier ?? 0.67 },
       }),
       preset({

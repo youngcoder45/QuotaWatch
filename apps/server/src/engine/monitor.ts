@@ -28,10 +28,10 @@ import {
   zonedDateParts,
   zonedTimeToUtc,
 } from './windows';
-import { cooldownKey, inQuietHours, is429Spike, shouldAutoResolve } from './evaluator';
+import { cooldownKey, inQuietHours, is429Spike, quietHoursEnd, shouldAutoResolve } from './evaluator';
 import { concurrency } from '../proxy/concurrency';
 import { bus } from '../lib/events';
-import { loadSettings, type AppSecrets, type AppSettings } from '../lib/settings';
+import { loadSettings, redactConfigForClient, type AppSecrets, type AppSettings } from '../lib/settings';
 import { dispatchAlert, isEmailConfigured, sendEmail } from '../alerts/dispatcher';
 import { maskSecrets, decryptJson } from '../crypto/vault';
 import { modelMatches } from '../lib/models';
@@ -142,7 +142,15 @@ function consumptionForRows(rows: LogLite[], bucket: QuotaBucketRow, adapterId: 
       case 'TPD':
         total += tokensForBucket(row, bucket, adapterId);
         break;
-      case 'CREDITS':
+      case 'CREDITS': {
+        // Plan credits are not USD. Only convert when an explicit USD-per-credit
+        // rate is configured (bucket metadata creditToUsd); otherwise a USD-unit credit bucket uses cost.
+        const meta = rawMetaOf(bucket);
+        const creditToUsd = Number(meta.creditToUsd);
+        if (Number.isFinite(creditToUsd) && creditToUsd > 0) total += (row.costUsd || 0) / creditToUsd;
+        else if (bucket.unit === 'USD') total += row.costUsd || 0;
+        break;
+      }
       case 'USD_BALANCE':
       case 'SPEND':
         total += row.costUsd || 0;

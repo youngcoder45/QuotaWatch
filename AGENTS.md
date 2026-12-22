@@ -20,7 +20,7 @@ Commit and stage your work after every significant change. A change is significa
 
 - you add or remove about 100–200 lines of code in total, or
 - you finish a feature, fix, refactor or doc change that stands on its own, or
-- you finish a chat session that changed files.
+- you finish a chat session that changed files. (whatever is minimum)
 
 Before you commit:
 
