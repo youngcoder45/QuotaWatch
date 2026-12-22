@@ -571,10 +571,10 @@
     "semantic_hash": "d6f6d9f12b3ebe79e106e6b5e07ed0c7"
   },
   "package.json": {
-    "mtime": 1797938080.675948,
-    "seen": 1797958726.5692916,
-    "ast_hash": "92789251b938c541ddfcb99a0fe07320",
-    "semantic_hash": "92789251b938c541ddfcb99a0fe07320"
+    "mtime": 1797960333.4621813,
+    "seen": 1797960470.0877697,
+    "ast_hash": "00e39b9dd225ef4d369556fdcba4b6df",
+    "semantic_hash": ""
   },
   "scripts/antigravity-sync.mjs": {
     "mtime": 1797937582.6432493,
@@ -583,51 +583,27 @@
     "semantic_hash": "7a1cf430f37cc57b18fa903983bbfe84"
   },
   ".github/PULL_REQUEST_TEMPLATE.md": {
-    "mtime": 1797938572.0686,
-    "seen": 1797958863.7391992,
-    "ast_hash": "a54098f6b5b2cc4223c8dba413c4830f",
-    "semantic_hash": ""
-  },
-  ".github/issue_template/bug_report.md": {
-    "mtime": 1797938570.8235905,
-    "seen": 1797958863.739206,
-    "ast_hash": "f436917e6ab97962e5f1730ffc184bee",
-    "semantic_hash": ""
-  },
-  ".github/issue_template/documentation.md": {
-    "mtime": 1797938708.675615,
-    "seen": 1797958863.7392106,
-    "ast_hash": "1f20c87bda87c21e734c6e5dfbe3b531",
-    "semantic_hash": ""
-  },
-  ".github/issue_template/feature_request.md": {
-    "mtime": 1797938707.5506067,
-    "seen": 1797958863.7392142,
-    "ast_hash": "24f76a3cc59bfd2c375096baf7d0d56b",
-    "semantic_hash": ""
-  },
-  ".github/issue_template/question.md": {
-    "mtime": 1797938709.7486231,
-    "seen": 1797958863.739218,
-    "ast_hash": "be3c8e91dcdeb298bbd910ed7d1d616a",
+    "mtime": 1797960305.510981,
+    "seen": 1797960470.0877745,
+    "ast_hash": "0b4da4b6b65970d948ec73cc8b868b2b",
     "semantic_hash": ""
   },
   "AGENTS.md": {
-    "mtime": 1797958856.090131,
-    "seen": 1797958863.7392216,
-    "ast_hash": "5dd18a0c75b9eb01f7340ad12112f2d8",
+    "mtime": 1797960428.2318606,
+    "seen": 1797960470.087776,
+    "ast_hash": "2c84e0895f2de5481366af5bd88add44",
     "semantic_hash": ""
   },
   "CHANGELOG.md": {
-    "mtime": 1797938067.0508466,
-    "seen": 1797958863.739225,
-    "ast_hash": "21b4e273149707243c124e03d504691e",
+    "mtime": 1797960448.5870066,
+    "seen": 1797960470.0877774,
+    "ast_hash": "150e36b389cea9d1a72ce144a4826ceb",
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1797959705.6118143,
-    "seen": 1797959714.1214006,
-    "ast_hash": "2c28bdda72338efdcd56b8c0c5bb68b2",
+    "mtime": 1797960448.5850067,
+    "seen": 1797960470.08778,
+    "ast_hash": "3af11cd7c0c5a795868718bc84f5cd8b",
     "semantic_hash": ""
   },
   "apps/web/index.html": {
@@ -661,15 +637,15 @@
     "semantic_hash": ""
   },
   "docs/README.md": {
-    "mtime": 1797938067.0658467,
-    "seen": 1797958863.7392483,
-    "ast_hash": "6bcdf0c3f669a9922fdb57aca2785e52",
+    "mtime": 1797960428.2198606,
+    "seen": 1797960470.0877917,
+    "ast_hash": "1dfa0cb89ebd4c2d2e13f4613781cf45",
     "semantic_hash": ""
   },
   "docs/ROADMAP.md": {
-    "mtime": 1797938067.101847,
-    "seen": 1797958863.7392523,
-    "ast_hash": "92a18c7a1a3ff4843f829775a1a61313",
+    "mtime": 1797960467.5721428,
+    "seen": 1797960470.087793,
+    "ast_hash": "8885689cb4a2dedb8580aa26c4fb9639",
     "semantic_hash": ""
   },
   "docs/TESTING.md": {
@@ -748,6 +724,84 @@
     "mtime": 1797959668.6105642,
     "seen": 1797959714.1213117,
     "ast_hash": "a180eedc7d216b0ccfd1ac65733ee27b",
+    "semantic_hash": ""
+  },
+  ".github/ISSUE_TEMPLATE/adapter_drift.yml": {
+    "mtime": 1797960305.4329805,
+    "seen": 1797960470.0875857,
+    "ast_hash": "05d30324922e4b9fc89a739b955a2c3a",
+    "semantic_hash": ""
+  },
+  ".github/ISSUE_TEMPLATE/bug_report.yml": {
+    "mtime": 1797960305.4189804,
+    "seen": 1797960470.0875938,
+    "ast_hash": "a594076cd28ed2e697c58712bdea1a63",
+    "semantic_hash": ""
+  },
+  ".github/ISSUE_TEMPLATE/config.yml": {
+    "mtime": 1797960305.492981,
+    "seen": 1797960470.0875976,
+    "ast_hash": "48cf03758511d0d974cf62c80a53b653",
+    "semantic_hash": ""
+  },
+  ".github/ISSUE_TEMPLATE/documentation.yml": {
+    "mtime": 1797960305.4689808,
+    "seen": 1797960470.0876002,
+    "ast_hash": "86454a9124fbbbeff20af97bfa76f307",
+    "semantic_hash": ""
+  },
+  ".github/ISSUE_TEMPLATE/feature_request.yml": {
+    "mtime": 1797960305.4269805,
+    "seen": 1797960470.087602,
+    "ast_hash": "70b4c7509c0157c98aad30fb778d7a1a",
+    "semantic_hash": ""
+  },
+  ".github/dependabot.yml": {
+    "mtime": 1797960305.5259812,
+    "seen": 1797960470.0876036,
+    "ast_hash": "2bd45f8d8bb6c94f6a032a63230d11a1",
+    "semantic_hash": ""
+  },
+  ".github/workflows/ci.yml": {
+    "mtime": 1797960333.26418,
+    "seen": 1797960470.087605,
+    "ast_hash": "80712123a13baa53db73ca0ca53f3512",
+    "semantic_hash": ""
+  },
+  ".github/workflows/codeql.yml": {
+    "mtime": 1797960333.26618,
+    "seen": 1797960470.0876062,
+    "ast_hash": "e1fc2fe84cf2073150b1b25df9cf16dc",
+    "semantic_hash": ""
+  },
+  ".github/workflows/release.yml": {
+    "mtime": 1797960333.26718,
+    "seen": 1797960470.0876079,
+    "ast_hash": "a1e10faa0b7091c84ff3daebee9cb7c4",
+    "semantic_hash": ""
+  },
+  "scripts/check-secrets.mjs": {
+    "mtime": 1797960333.26818,
+    "seen": 1797960470.0877728,
+    "ast_hash": "6ce3872cf343e1441b6217db9c163f26",
+    "semantic_hash": ""
+  },
+  "CONTRIBUTING.md": {
+    "mtime": 1797960382.7725348,
+    "seen": 1797960470.0877786,
+    "ast_hash": "c85ab59c251c0a4bf6ccdbc17f129f3d",
+    "semantic_hash": ""
+  },
+  "SECURITY.md": {
+    "mtime": 1797960382.7675347,
+    "seen": 1797960470.0877817,
+    "ast_hash": "3eb7c17879792c9d9e1a198d9d737352",
+    "semantic_hash": ""
+  },
+  "docs/PROVIDERS.md": {
+    "mtime": 1797960448.5790067,
+    "seen": 1797960470.08779,
+    "ast_hash": "9f026930f0e1fb83f293312df5295bbb",
     "semantic_hash": ""
   },
   "package-lock.json": {
