@@ -71,7 +71,8 @@ const openrouter: ProviderAdapter = {
     const key = secrets.apiKey?.trim();
     if (!key) return [];
     const out: NormalizedSnapshot[] = [];
-    const res = await fetchJson('https://openrouter.ai/api/v1/key', { headers: bearer(key) }, opts);
+    const base = (((account as any).base_url as string | null) || 'https://openrouter.ai/api/v1').replace(/\/+$/, '');
+    const res = await fetchJson(`${base}/key`, { headers: bearer(key) }, opts);
     if (!res.ok) throw new Error(`OpenRouter key ${res.status}: ${res.text.slice(0, 300)}`);
     const data = res.json?.data ?? res.json ?? {};
     const usage = firstNumber(data.usage);
@@ -87,36 +88,38 @@ const openrouter: ProviderAdapter = {
       remaining = Math.max(0, budgetLimit - usageMonthly);
     }
     const resetAt = parseResetTime(data.limit_reset);
-    out.push(
-      snapshot({
-        modelPattern: '*',
-        bucketKind: 'USD_BALANCE',
-        windowKind: 'monthly_cycle_day',
-        limit: budgetLimit,
-        used: usageMonthly,
-        remaining,
-        resetAt,
-        unit: 'USD',
-        telemetrySource: 'LIVE_API',
-        confidence: 'high',
-        rawMetadata: {
-          label: data.label,
-          usage,
-          usageDaily,
-          usageWeekly,
-          usageMonthly,
-          limit,
-          limitRemaining,
-          limitReset: data.limit_reset ?? null,
-          effectiveBudget,
-          isFreeTier: data.is_free_tier ?? null,
-        },
-      }),
-    );
+    if (budgetLimit != null || usageMonthly != null || remaining != null) {
+      out.push(
+        snapshot({
+          modelPattern: '*',
+          bucketKind: 'USD_BALANCE',
+          windowKind: 'monthly_cycle_day',
+          limit: budgetLimit,
+          used: usageMonthly,
+          remaining,
+          resetAt,
+          unit: 'USD',
+          telemetrySource: 'LIVE_API',
+          confidence: 'high',
+          rawMetadata: {
+            label: data.label,
+            usage,
+            usageDaily,
+            usageWeekly,
+            usageMonthly,
+            limit,
+            limitRemaining,
+            limitReset: data.limit_reset ?? null,
+            effectiveBudget,
+            isFreeTier: data.is_free_tier ?? null,
+          },
+        }),
+      );
+    }
 
     const managementKey = secrets.managementKey?.trim();
     if (managementKey) {
-      const cres = await fetchJson('https://openrouter.ai/api/v1/credits', { headers: bearer(managementKey) }, opts);
+      const cres = await fetchJson(`${base}/credits`, { headers: bearer(managementKey) }, opts);
       if (cres.ok) {
         const c = cres.json?.data ?? cres.json ?? {};
         const totalCredits = firstNumber(c.total_credits);

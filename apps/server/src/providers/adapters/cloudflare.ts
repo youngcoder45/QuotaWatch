@@ -105,6 +105,7 @@ const cloudflare: ProviderAdapter = {
     const cfAccount = accounts[0];
     const groups: any[] | undefined = cfAccount?.aiInferenceAdaptiveGroups;
     const graphqlEmpty = !Array.isArray(groups) || groups.length === 0;
+    const hasErrors = Array.isArray(json?.errors) && json.errors.length > 0;
     let graphqlNeurons: number | null = null;
     if (!graphqlEmpty) {
       graphqlNeurons = 0;
@@ -124,7 +125,7 @@ const cloudflare: ProviderAdapter = {
         unit: 'neurons',
         telemetrySource: 'LIVE_API',
         confidence: graphqlEmpty ? 'low' : 'high',
-        status: graphqlEmpty ? 'GRAPHQL_EMPTY_OR_DELAYED' : 'OK',
+        status: graphqlEmpty ? (hasErrors ? 'GRAPHQL_ERROR' : 'GRAPHQL_EMPTY_OR_DELAYED') : 'OK',
         rawMetadata: {
           graphqlEmpty,
           graphqlNeurons,

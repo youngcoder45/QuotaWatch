@@ -123,6 +123,13 @@ const zai: ProviderAdapter = {
     }
     if (!limitRes.ok) return [];
     const json = limitRes.json;
+    // The monitor endpoint answers HTTP 200 even for a rejected key. The envelope decides success.
+    const codeText = json?.code != null ? String(json.code) : '';
+    const envelopeOk = json != null && json.success !== false && (codeText === '' || codeText === '200' || codeText === '0');
+    if (!envelopeOk) {
+      const msg = String(json?.msg || json?.message || 'request failed');
+      throw new Error(`Z.ai monitor error ${codeText || 'unknown'}: ${msg}`);
+    }
     const rawLimits: any[] | undefined = Array.isArray(json?.data?.limits)
       ? json.data.limits
       : Array.isArray(json?.limits)
@@ -151,16 +158,30 @@ const zai: ProviderAdapter = {
     const out: NormalizedSnapshot[] = [];
     for (const entry of rawLimits) {
       if (!entry || typeof entry !== 'object') continue;
-      const type = String(entry.type ?? entry.limitType ?? entry.name ?? '').toUpperCase();
+      // Real responses use rawType (TOKENS_LIMIT, CREDIT_LIMIT, TIME_LIMIT); type may be a human label.
+      const type = String(entry.rawType ?? entry.type ?? entry.limitType ?? entry.name ?? '').toUpperCase();
       const percentage = firstNumber(entry.percentage, entry.usedPercentage, entry.percent);
       const currentValue = firstNumber(entry.currentValue, entry.used, entry.value);
-      const limitValue = firstNumber(entry.limit, entry.total, entry.maxValue, entry.quota);
+      // In real responses, `usage` is the total quota and `currentValue` is the amount used.
+      const limitValue = firstNumber(entry.limit, entry.total, entry.maxValue, entry.quota, entry.usage);
+      const serverRemaining = firstNumber(entry.remaining);
       const resetAt = parseResetTime(
         entry.resetTime ?? entry.resetsAt ?? entry.reset_at ?? entry.nextResetTime ?? entry.resetTimestamp,
         now,
       );
       const bucketKind = type.includes('CREDIT') ? 'CREDITS' : type.includes('TIME') ? 'REQUESTS' : 'TOKENS';
-      const windowKind = resetAt != null && resetAt - now > 36 * 3600_000 ? 'weekly_monday_utc' : 'rolling_5h';
+      // unit 3 = 5-hour window, 6 = weekly window, 5 = monthly window. Fall back to reset time.
+      const unitCode = firstNumber(entry.unit);
+      const windowKind =
+        unitCode === 3
+          ? 'rolling_5h'
+          : unitCode === 6
+            ? 'weekly_monday_utc'
+            : unitCode === 5 || type.includes('TIME')
+              ? 'monthly_cycle_day'
+              : resetAt != null && resetAt - now > 36 * 3600_000
+                ? 'weekly_monday_utc'
+                : 'rolling_5h';
 
       let limit: number | null = limitValue;
       let used: number | null = currentValue;
@@ -172,7 +193,8 @@ const zai: ProviderAdapter = {
       } else if (used == null && limit != null && percentage != null) {
         used = (percentage / 100) * limit;
       }
-      const remaining = limit != null && used != null ? Math.max(0, limit - used) : null;
+      let remaining = limit != null && used != null ? Math.max(0, limit - used) : null;
+      if (remaining != null && serverRemaining != null && unit !== '%') remaining = serverRemaining;
       if (limit == null && used == null && percentage == null) continue;
 
       out.push(
@@ -190,9 +212,11 @@ const zai: ProviderAdapter = {
           rawMetadata: {
             source: 'UNOFFICIAL/BEST-EFFORT /api/monitor/usage/quota/limit',
             type: type || 'UNKNOWN',
+            rawType: entry.rawType ?? null,
             percentage,
             currentValue,
             usage: entry.usage ?? null,
+            remaining: serverRemaining,
             usageDetails: entry.usageDetails ?? null,
             modelUsageCount,
             toolUsageCount,

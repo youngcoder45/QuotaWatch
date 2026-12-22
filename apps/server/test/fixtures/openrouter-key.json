@@ -1,0 +1,16 @@
+{
+  "data": {
+    "label": "sk-or-v1-abc...1234",
+    "limit": 100,
+    "limit_remaining": 62.5,
+    "limit_reset": "monthly",
+    "include_byok_in_limit": false,
+    "usage": 37.5,
+    "usage_daily": 1.25,
+    "usage_weekly": 6.5,
+    "usage_monthly": 37.5,
+    "byok_usage": 0,
+    "byok_usage_daily": 0,
+    "is_free_tier": false
+  }
+}

@@ -12,7 +12,7 @@ Last verified run: 2026-12-22.
 
 - Server typecheck: exit 0.
 - Web typecheck: exit 0.
-- Vitest: 9 files, 80 tests passed.
+- Vitest: 10 files, 95 tests passed.
 - Build: exit 0.
 
 ## What the tests cover
@@ -27,6 +27,7 @@ Last verified run: 2026-12-22.
 | `test/predictor.test.ts` | Percent used, burn rate, ETA, `willExhaustBeforeReset`, zero burn rate safety, risk levels, hysteresis auto-resolve. |
 | `test/alerts.test.ts` | Cooldown dedup and alert rule behavior. |
 | `test/adapters.test.ts` | Adapter registry, presets, Z.ai raw `Authorization` (no `Bearer` prefix), Cloudflare empty result guard, and related adapter rules. |
+| `test/pollers.test.ts` | Fixture-based poll tests (`test/fixtures/`) for OpenRouter key/credits, OpenAI admin usage/cost pagination and UTC-day filter, Cloudflare GraphQL query and errors, OpenCode usage/export endpoints, and Z.ai `rawType`/`usage`/`remaining` quota entries and error envelope. |
 | `test/crypto.test.ts` | AES-256-GCM encrypt/decrypt, tamper detection, scrypt hash and verify, session sign and verify. |
 
 ## What the tests do not cover
@@ -39,7 +40,7 @@ Last verified run: 2026-12-22.
 - Antigravity connector script.
 - Frontend components, pages and user flows.
 - Docker build and container startup.
-- Live provider endpoints.
+- Live provider endpoints (the poller tests use saved JSON fixtures, not real keys).
 
 ## Minimal smoke test used for 1.0.0
 

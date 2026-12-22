@@ -1,0 +1,6 @@
+{
+  "data": null,
+  "errors": [
+    { "message": "invalid account tag", "path": ["viewer", "accounts"] }
+  ]
+}

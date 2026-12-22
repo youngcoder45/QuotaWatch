@@ -38,14 +38,14 @@ const opencode: ProviderAdapter = {
     },
     { key: 'apiKey', label: 'API key (Go / PAYG)', type: 'password', placeholder: 'oc_sk_...' },
     {
-      key: 'usageEndpoint',
+      key: 'config.usageEndpoint',
       label: 'Usage endpoint (optional)',
       type: 'text',
       placeholder: 'https://opencode.ai/.../usage',
       help: 'When available, returns { usage: { rolling, weekly, monthly } }.',
     },
     {
-      key: 'exportUrl',
+      key: 'config.exportUrl',
       label: 'Usage export URL (optional)',
       type: 'text',
       help: 'Optional /console/api/v2/usage/export ingestion (JSON).',
@@ -128,10 +128,14 @@ const opencode: ProviderAdapter = {
     const now = opts.now ?? Date.now();
     const out: NormalizedSnapshot[] = [];
 
-    if (account.config?.usageEndpoint) {
+    // Older accounts saved these URLs as secrets before the fields moved to config.
+    const usageEndpoint = String(account.config?.usageEndpoint || secrets.usageEndpoint || '').trim();
+    const exportUrl = String(account.config?.exportUrl || secrets.exportUrl || '').trim();
+
+    if (usageEndpoint) {
       const headers: Record<string, string> = { 'User-Agent': 'quotawatch/1.0' };
       if (key) headers.Authorization = `Bearer ${key}`;
-      const res = await fetchJson(String(account.config.usageEndpoint), { headers }, opts);
+      const res = await fetchJson(usageEndpoint, { headers }, opts);
       if (res.status === 401 || res.status === 403) {
         throw new Error(`OpenCode usage auth ${res.status}: ${res.text.slice(0, 200)}`);
       }
@@ -167,9 +171,9 @@ const opencode: ProviderAdapter = {
       }
     }
 
-    if (account.config?.exportUrl && key) {
+    if (exportUrl && key) {
       const res = await fetchJson(
-        String(account.config.exportUrl),
+        exportUrl,
         { headers: bearer(key) },
         opts,
       );
@@ -178,8 +182,16 @@ const opencode: ProviderAdapter = {
         const dayStart = utcDayStart(now);
         let cost = 0;
         for (const row of rows) {
-          const ts = firstNumber(row?.timestamp, row?.created_at, row?.time);
-          const tsMs = ts != null ? (ts > 1e11 ? ts : ts * 1000) : null;
+          const rawTs = row?.timestamp ?? row?.created_at ?? row?.time;
+          const numTs = firstNumber(rawTs);
+          const tsMs =
+            numTs != null
+              ? numTs > 1e11
+                ? numTs
+                : numTs * 1000
+              : typeof rawTs === 'string'
+                ? parseResetTime(rawTs, now)
+                : null;
           if (tsMs != null && tsMs < dayStart) continue;
           cost += firstNumber(row?.cost, row?.cost_usd, row?.spend) ?? 0;
         }

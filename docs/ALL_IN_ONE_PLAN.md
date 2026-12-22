@@ -45,8 +45,8 @@ If a provider is proxy-only and has no manual value, the UI must show a clear "n
 
 ### Phase 2 — Direct polling for the chosen providers (verify and fix)
 
-- Verify in a live run: OpenRouter key poll, OpenAI admin usage/cost poll, Cloudflare GraphQL poll, OpenCode usage poll, Z.ai quota poll, Antigravity connector.
-- Fix any adapter that fails with a real key. Add sanitized fixture tests for each poller.
+- Done on 2026-12-22 (fixtures only, not a live run): fixture tests and fixes for OpenRouter (base URL, empty payload), OpenAI admin (day start, pagination, costs), Cloudflare (GraphQL errors), OpenCode (endpoint fields saved to config, ISO timestamps), Z.ai (`rawType`, `usage` limit, `remaining`, error envelope, window units).
+- Verify in a live run with real keys: OpenRouter, OpenAI admin, Cloudflare, OpenCode, Z.ai, Antigravity connector.
 - For providers with no public endpoint (Gemini API, Groq, Cohere, Kilo, Agnes, Freebuff): set their default presets to `MANUAL` and show in the add-provider modal that live limits need the optional proxy or manual entry. Do not show proxy-only buckets as if they were live.
 - Exit: each chosen provider shows either a live value or an honest "manual only" state.
 

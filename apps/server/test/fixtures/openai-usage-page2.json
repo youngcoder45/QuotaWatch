@@ -1,0 +1,21 @@
+{
+  "object": "page",
+  "data": [
+    {
+      "object": "bucket",
+      "start_time": 1797904800,
+      "end_time": 1797908400,
+      "results": [
+        {
+          "object": "organization.usage.completions.result",
+          "input_tokens": 100,
+          "output_tokens": 50,
+          "num_model_requests": 1,
+          "model": "gpt-5-nano"
+        }
+      ]
+    }
+  ],
+  "has_more": false,
+  "next_page": null
+}

@@ -89,7 +89,7 @@ npm test
 npm run build
 ```
 
-`npm test` runs Vitest (9 files, 80 tests) covering duration/header parsers, reset windows (including PT DST and Monday 00:00 UTC), SSE tee parsing, DeepSeek keep-alive handling, error classification, burn-rate prediction, alerts and the crypto vault.
+`npm test` runs Vitest (10 files, 95 tests) covering duration/header parsers, reset windows (including PT DST and Monday 00:00 UTC), SSE tee parsing, DeepSeek keep-alive handling, error classification, burn-rate prediction, alerts, the crypto vault, and fixture-based poller tests for OpenRouter, OpenAI admin, Cloudflare, OpenCode and Z.ai.
 
 ---
 
@@ -211,7 +211,7 @@ quotawatch/
 │   │   │   ├── poller/        index.ts (backoff + jitter)
 │   │   │   ├── routes/        auth, accounts, alerts, logs, settings, stream
 │   │   │   └── index.ts
-│   │   └── test/              Vitest suites (80 tests)
+│   │   └── test/              Vitest suites (95 tests) + fixtures/ (sanitized API samples)
 │   └── web/
 │       └── src/
 │           ├── components/    ProviderCard, MeterBar, LimitBadge, BurnRateSparkline, AddProviderModal, Layout

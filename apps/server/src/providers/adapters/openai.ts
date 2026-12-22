@@ -93,12 +93,13 @@ const openai: ProviderAdapter = {
     if (!adminKey) return [];
     const now = opts.now ?? Date.now();
     const dayStart = utcDayStart(now);
-    const startTime = Math.floor((dayStart - 3600_000) / 1000);
+    const startTime = Math.floor(dayStart / 1000);
     const base = 'https://api.openai.com/v1';
     const out: NormalizedSnapshot[] = [];
 
     const usagePages = await fetchAllPages(
       base,
+      // 24 hourly buckets from 00:00 UTC cover the whole UTC day, including the current partial hour.
       `/organization/usage/completions?bucket_width=1h&limit=24&start_time=${startTime}`,
       adminKey,
       opts,

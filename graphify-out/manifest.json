@@ -162,10 +162,10 @@
     "semantic_hash": "b3c5e3a1d73ba33c1d36f6735102a218"
   },
   "apps/server/src/providers/adapters/cloudflare.ts": {
-    "mtime": 1797936435.0177066,
-    "seen": 1797958726.5637403,
-    "ast_hash": "21bd27691bf09b89149885c230640552",
-    "semantic_hash": "21bd27691bf09b89149885c230640552"
+    "mtime": 1797959552.2307777,
+    "seen": 1797959714.1212122,
+    "ast_hash": "4ab59a512e991101ffc8580a72f5bf6d",
+    "semantic_hash": ""
   },
   "apps/server/src/providers/adapters/cohere.ts": {
     "mtime": 1797935180.0683188,
@@ -234,22 +234,22 @@
     "semantic_hash": "99a90d947072dc903f626c03b43b3081"
   },
   "apps/server/src/providers/adapters/openai.ts": {
-    "mtime": 1797935030.5752006,
-    "seen": 1797958726.5646648,
-    "ast_hash": "83f0b6fab4354e4ebee14d74a3b825c4",
-    "semantic_hash": "83f0b6fab4354e4ebee14d74a3b825c4"
+    "mtime": 1797959552.2047777,
+    "seen": 1797959714.1212363,
+    "ast_hash": "0ea9baffe37a0f0b876343614687ac28",
+    "semantic_hash": ""
   },
   "apps/server/src/providers/adapters/opencode.ts": {
-    "mtime": 1797935305.5142572,
-    "seen": 1797958726.5647366,
-    "ast_hash": "69e9085244c4180db246b8d322ee2e89",
-    "semantic_hash": "69e9085244c4180db246b8d322ee2e89"
+    "mtime": 1797959552.240778,
+    "seen": 1797959714.1212385,
+    "ast_hash": "302ad6369e4e1fca0cf889f25ebd3c1a",
+    "semantic_hash": ""
   },
   "apps/server/src/providers/adapters/openrouter.ts": {
-    "mtime": 1797935030.6242008,
-    "seen": 1797958726.564808,
-    "ast_hash": "337d9f5e673f9c3deae94dc1be3b0f9a",
-    "semantic_hash": "337d9f5e673f9c3deae94dc1be3b0f9a"
+    "mtime": 1797959552.2147777,
+    "seen": 1797959714.1212406,
+    "ast_hash": "1c6a63044c67bf0327606c481e888323",
+    "semantic_hash": ""
   },
   "apps/server/src/providers/adapters/sambanova.ts": {
     "mtime": 1797935030.5862007,
@@ -264,10 +264,10 @@
     "semantic_hash": "b3d8cad0e040ca6dc70612270a630538"
   },
   "apps/server/src/providers/adapters/zai.ts": {
-    "mtime": 1797935180.0463185,
-    "seen": 1797958726.5650222,
-    "ast_hash": "d9c3442e44a5e7cbca774d24baae4f80",
-    "semantic_hash": "d9c3442e44a5e7cbca774d24baae4f80"
+    "mtime": 1797959583.1289866,
+    "seen": 1797959714.121246,
+    "ast_hash": "79e25b1c70942b2972ac0a431b8b722d",
+    "semantic_hash": ""
   },
   "apps/server/src/providers/parsers/duration.ts": {
     "mtime": 1797934646.0523477,
@@ -637,9 +637,9 @@
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1797938080.6709478,
-    "seen": 1797958863.7392282,
-    "ast_hash": "e6226244113ab740da8847ba6b3f6e18",
+    "mtime": 1797959705.6118143,
+    "seen": 1797959714.1214006,
+    "ast_hash": "2c28bdda72338efdcd56b8c0c5bb68b2",
     "semantic_hash": ""
   },
   "apps/web/index.html": {
@@ -649,9 +649,9 @@
     "semantic_hash": ""
   },
   "docs/ALL_IN_ONE_PLAN.md": {
-    "mtime": 1797959203.204664,
-    "seen": 1797959320.1796236,
-    "ast_hash": "fbb20a588510ec5c828915f2747bc6f2",
+    "mtime": 1797959705.6548145,
+    "seen": 1797959714.1214051,
+    "ast_hash": "d6dfeb529ecfb1135cf93047545f6cb9",
     "semantic_hash": ""
   },
   "docs/ARCHITECTURE.md": {
@@ -685,9 +685,81 @@
     "semantic_hash": ""
   },
   "docs/TESTING.md": {
-    "mtime": 1797938067.0898468,
-    "seen": 1797958863.7392552,
-    "ast_hash": "681b2cd73b22d889153800c489180f15",
+    "mtime": 1797959705.6348143,
+    "seen": 1797959714.121417,
+    "ast_hash": "5489ee69c11e871855bc84e6d8b3ec16",
+    "semantic_hash": ""
+  },
+  "apps/server/test/fixtures/cloudflare-errors.json": {
+    "mtime": 1797959619.5142324,
+    "seen": 1797959714.1212883,
+    "ast_hash": "cf94da436dd5eb389e9fe48c6d528e39",
+    "semantic_hash": ""
+  },
+  "apps/server/test/fixtures/cloudflare-neurons.json": {
+    "mtime": 1797959619.4852324,
+    "seen": 1797959714.121291,
+    "ast_hash": "e39d80e896ff8b5ec8d6bccbc46a01b8",
+    "semantic_hash": ""
+  },
+  "apps/server/test/fixtures/openai-costs.json": {
+    "mtime": 1797959619.4642322,
+    "seen": 1797959714.121293,
+    "ast_hash": "8834647f44b5b13653daca31ecc47c97",
+    "semantic_hash": ""
+  },
+  "apps/server/test/fixtures/openai-usage-page1.json": {
+    "mtime": 1797959619.4262319,
+    "seen": 1797959714.1212947,
+    "ast_hash": "be4e511062c51dd029c37d951224691e",
+    "semantic_hash": ""
+  },
+  "apps/server/test/fixtures/openai-usage-page2.json": {
+    "mtime": 1797959619.448232,
+    "seen": 1797959714.1212964,
+    "ast_hash": "479a35980cf7592cb456c421bf0a88dd",
+    "semantic_hash": ""
+  },
+  "apps/server/test/fixtures/opencode-export.json": {
+    "mtime": 1797959619.5592327,
+    "seen": 1797959714.1212983,
+    "ast_hash": "bac028601ac82d6fcec65eaf6c65b652",
+    "semantic_hash": ""
+  },
+  "apps/server/test/fixtures/opencode-usage.json": {
+    "mtime": 1797959619.5332327,
+    "seen": 1797959714.1213,
+    "ast_hash": "6aea509349747381e463e9c9aea011ae",
+    "semantic_hash": ""
+  },
+  "apps/server/test/fixtures/openrouter-credits.json": {
+    "mtime": 1797959619.4032316,
+    "seen": 1797959714.1213017,
+    "ast_hash": "0f76724cdea47d255c80a78776a7f148",
+    "semantic_hash": ""
+  },
+  "apps/server/test/fixtures/openrouter-key.json": {
+    "mtime": 1797959619.3762314,
+    "seen": 1797959714.1213038,
+    "ast_hash": "ae6f25e982f34beabcfd70aaed0de3e1",
+    "semantic_hash": ""
+  },
+  "apps/server/test/fixtures/zai-quota.json": {
+    "mtime": 1797959619.589233,
+    "seen": 1797959714.1213052,
+    "ast_hash": "481c92aa1374547b7aad565afe6fcdd3",
+    "semantic_hash": ""
+  },
+  "apps/server/test/fixtures/zai-rejected.json": {
+    "mtime": 1797959619.601233,
+    "seen": 1797959714.1213071,
+    "ast_hash": "09fa42a0a22386b79b287cacb8f50081",
+    "semantic_hash": ""
+  },
+  "apps/server/test/pollers.test.ts": {
+    "mtime": 1797959668.6105642,
+    "seen": 1797959714.1213117,
+    "ast_hash": "a180eedc7d216b0ccfd1ac65733ee27b",
     "semantic_hash": ""
   },
   "package-lock.json": {
