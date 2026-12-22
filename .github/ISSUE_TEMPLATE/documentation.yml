@@ -1,0 +1,27 @@
+name: Documentation issue
+description: Report missing, wrong or unclear documentation.
+title: "[Docs]: "
+labels: ["documentation", "needs triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not include API keys or other secrets in examples. Use placeholders such as `sk-...`.
+  - type: input
+    id: location
+    attributes:
+      label: Document or page
+      placeholder: e.g. README.md, docs/PROVIDERS.md, Provider Detail page
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is missing or wrong?
+    validations:
+      required: true
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: Suggested content
+      description: What should the docs say instead?

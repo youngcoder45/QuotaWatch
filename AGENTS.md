@@ -37,6 +37,7 @@ If the work is in progress and you stop mid-task, stage the files and make a `wi
 npm run typecheck
 npm test
 npm run build
+npm run check:secrets
 ```
 
 Follow these rules from `docs/ARCHITECTURE.md`: no fake live data, no secret in the browser, no authorization header in logs, and every preset or price is editable.

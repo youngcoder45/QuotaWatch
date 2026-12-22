@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `f1d2803b`
+- Built from commit: `76e4b692`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -55,23 +55,23 @@
 3. `post()` - 28 edges
 4. `classifyGeneric()` - 27 edges
 5. `createProxyHandler()` - 26 edges
-6. `ProviderAdapter` - 25 edges
-7. `ParsedLimitSignal` - 25 edges
-8. `NormalizedSnapshot` - 23 edges
-9. `useApp()` - 23 edges
-10. `loadSettings()` - 23 edges
+6. `ParsedLimitSignal` - 25 edges
+7. `ProviderAdapter` - 25 edges
+8. `evaluateAlerts()` - 23 edges
+9. `loadSettings()` - 23 edges
+10. `NormalizedSnapshot` - 23 edges
 
 ## Surprising Connections (you probably didn't know these)
-- `testConnection()` --calls--> `post()`  [EXTRACTED]
-  apps/web/src/pages/ProviderDetail.tsx → apps/web/src/lib/api.ts
 - `addRule()` --calls--> `post()`  [EXTRACTED]
   apps/web/src/pages/Alerts.tsx → apps/web/src/lib/api.ts
 - `eventAction()` --calls--> `post()`  [EXTRACTED]
   apps/web/src/pages/Alerts.tsx → apps/web/src/lib/api.ts
-- `ProxyCompletionPayload` --references--> `ProviderAccountRow`  [EXTRACTED]
-  apps/server/src/proxy/handler.ts → apps/server/src/db/schema.ts
-- `Props` --references--> `BucketTelemetry`  [EXTRACTED]
-  apps/web/src/components/MeterBar.tsx → apps/web/src/lib/types.ts
+- `testConnection()` --calls--> `post()`  [EXTRACTED]
+  apps/web/src/pages/ProviderDetail.tsx → apps/web/src/lib/api.ts
+- `runDigestIfDue()` --calls--> `isEmailConfigured()`  [EXTRACTED]
+  apps/server/src/engine/monitor.ts → apps/server/src/alerts/dispatcher.ts
+- `runDigestIfDue()` --calls--> `sendEmail()`  [EXTRACTED]
+  apps/server/src/engine/monitor.ts → apps/server/src/alerts/dispatcher.ts
 
 ## Import Cycles
 - None detected.

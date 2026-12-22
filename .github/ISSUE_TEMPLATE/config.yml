@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Documentation
+    url: https://github.com/youngcoder45/QuotaWatch/tree/main/docs
+    about: Read the setup, provider and operations docs first.
+  - name: Report a security vulnerability
+    url: https://github.com/youngcoder45/QuotaWatch/security/advisories/new
+    about: Report vulnerabilities privately. Do not open a public issue for a security bug.

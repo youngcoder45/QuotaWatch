@@ -1,6 +1,15 @@
 # QuotaWatch
 
-Self-hostable monitor for AI provider rate limits, quotas, API-key balances and spend. It polls balance and usage endpoints, runs a built-in logging proxy that reads rate-limit headers and SSE usage chunks, predicts which limit you will hit first, and sends browser, email and webhook alerts before you get blocked.
+[![CI](https://github.com/youngcoder45/QuotaWatch/actions/workflows/ci.yml/badge.svg)](https://github.com/youngcoder45/QuotaWatch/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/youngcoder45/QuotaWatch/actions/workflows/codeql.yml/badge.svg)](https://github.com/youngcoder45/QuotaWatch/actions/workflows/codeql.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Node.js >= 22](https://img.shields.io/badge/node-%3E%3D22-3c873a)
+
+One dashboard for all your AI providers. QuotaWatch reads provider usage, balance and cost APIs **directly with your keys** (the proxy is optional), predicts which limit you will hit first, and sends browser, email and webhook alerts before you get blocked.
+
+- **Direct first:** OpenRouter, OpenAI admin, Anthropic admin, Cloudflare Workers AI, OpenCode, Z.ai, DeepSeek, Kimi and Antigravity poll live without proxy traffic. See [docs/PROVIDERS.md](docs/PROVIDERS.md) for the full matrix.
+- **All providers on one screen:** Overview shows one row per provider with its tightest limit, % used, ETA to limit, reset time, 24h spend, data source and an honest "No live data" warning when a provider has no source yet.
+- **Optional logging proxy:** Route SDK traffic through `/proxy/<slug>/...` only if you want exact request logs, SSE token counting and response-header rate limits for providers with no usage API.
 
 - **Stack:** TypeScript, Fastify, Drizzle ORM + SQLite (`better-sqlite3`, WAL), React 19 + Vite + Tailwind CSS v4, SSE at `/api/stream`.
 - **Design:** flat solid palette (`#0d1117`, `#161b22`, `#30363d`, `#e6edf3`, `#8b949e`; `#2ea043` OK, `#d29922` warn, `#f85149` critical, `#58a6ff` accent), Roboto UI, Noto Mono tabular numbers. No gradients, no fake live data.
@@ -12,11 +21,16 @@ Self-hostable monitor for AI provider rate limits, quotas, API-key balances and 
 ## Documentation
 
 - [docs/README.md](docs/README.md) — documentation index.
+- [docs/PROVIDERS.md](docs/PROVIDERS.md) — which providers give live data without the proxy, which need keys and which stay manual.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — parts, data flow, database tables and API list.
 - [docs/OPERATIONS.md](docs/OPERATIONS.md) — run, Docker, backup, upgrade and troubleshooting.
 - [docs/TESTING.md](docs/TESTING.md) — test coverage and the manual verification checklist.
+- [docs/ALL_IN_ONE_PLAN.md](docs/ALL_IN_ONE_PLAN.md) — direct-first dashboard plan, scope and provider matrix.
 - [docs/AUDIT.md](docs/AUDIT.md) — known defects, risks and fixes found in the 1.0.0 review.
 - [docs/ROADMAP.md](docs/ROADMAP.md) — planned work in phases with exit criteria.
+- [SECURITY.md](SECURITY.md) — how to report vulnerabilities and how secrets are handled.
+- [CONTRIBUTING.md](CONTRIBUTING.md) — setup, checks and pull request rules.
+- [AGENTS.md](AGENTS.md) — rules for AI coding agents (Graphify, commit rule).
 - [CHANGELOG.md](CHANGELOG.md) — release history.
 - [LICENSE](LICENSE) — MIT license.
 
@@ -87,13 +101,16 @@ Run these checks after changes:
 npm run typecheck
 npm test
 npm run build
+npm run check:secrets
 ```
+
+`npm run check:secrets` scans tracked files for provider keys, tokens and private key blocks. CI runs it on every push and pull request.
 
 `npm test` runs Vitest (10 files, 95 tests) covering duration/header parsers, reset windows (including PT DST and Monday 00:00 UTC), SSE tee parsing, DeepSeek keep-alive handling, error classification, burn-rate prediction, alerts, the crypto vault, and fixture-based poller tests for OpenRouter, OpenAI admin, Cloudflare, OpenCode and Z.ai.
 
 ---
 
-## 3. Built-in logging proxy
+## 3. Built-in logging proxy (optional)
 
 Point any OpenAI- or Anthropic-compatible SDK/CLI at:
 
@@ -217,8 +234,12 @@ quotawatch/
 │           ├── components/    ProviderCard, MeterBar, LimitBadge, BurnRateSparkline, AddProviderModal, Layout
 │           ├── pages/         Overview, Providers, ProviderDetail, Alerts, ProxyLogs, CostEstimator, Settings, Login
 │           └── lib/           api.ts, sse.ts, notifications.ts, format.ts, store.tsx, types.ts
-├── scripts/antigravity-sync.mjs
-├── docs/                      README, ARCHITECTURE, OPERATIONS, TESTING, AUDIT, ROADMAP
+├── scripts/                   antigravity-sync.mjs, check-secrets.mjs
+├── docs/                      README, PROVIDERS, ARCHITECTURE, OPERATIONS, TESTING, AUDIT, ROADMAP, ALL_IN_ONE_PLAN
+├── .github/                   ISSUE_TEMPLATE/ (forms), PULL_REQUEST_TEMPLATE.md, dependabot.yml, workflows/ (ci, codeql, release)
+├── graphify-out/              graph.json, GRAPH_REPORT.md (local code graph)
+├── AGENTS.md                  agent rules: Graphify, commit and stage rule
+├── CONTRIBUTING.md, SECURITY.md
 ├── Dockerfile
 ├── docker-compose.yml
 ├── .env.example
@@ -234,6 +255,16 @@ quotawatch/
 - Demo accounts are tagged `demo` in the database and shown with a `DEMO` badge in the UI. `seed:demo` creates 20 preview accounts and never touches real accounts.
 - Before you expose QuotaWatch beyond localhost, read the open findings in [docs/AUDIT.md](docs/AUDIT.md). The two High items are: config import drops alert rule scope, and the proxy has no session check (safe only because the default bind is `127.0.0.1`).
 - The web UI was not viewed in a browser, and the Docker image was not built, in the 1.0.0 verification. Use the checklist in [docs/TESTING.md](docs/TESTING.md).
+
+## Contributing
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md). Run `npm run typecheck`, `npm test`, `npm run build` and `npm run check:secrets` before you commit. Use the issue forms for bug reports, feature requests, docs and provider adapter drift.
+
+CI runs on Node 22 and 24: secret scan, typecheck, tests, build, dependency audit, Docker build with a `/api/health` smoke test. CodeQL scans JavaScript and TypeScript. Dependabot keeps npm, GitHub Actions and Docker updated. A `v*` tag builds and publishes the container image to GHCR and creates a GitHub release.
+
+## Security
+
+Never commit `.env`, `data/`, databases or real provider keys. Read [SECURITY.md](SECURITY.md) for secret handling and private vulnerability reporting. The default bind is `127.0.0.1`; read the open findings in [docs/AUDIT.md](docs/AUDIT.md) before you expose the server.
 
 ## License
 

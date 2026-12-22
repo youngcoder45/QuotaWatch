@@ -5,15 +5,18 @@ data/
 *.db-shm
 *.db-wal
 .env
-.env.local
+.env.*
+!.env.example
 .DS_Store
+Thumbs.db
 coverage/
 *.log
+*.pem
+*.key
+.freebuff/
 
 # graphify (local code graph; graph.json and GRAPH_REPORT.md are committed)
 graphify-out/cache/
 graphify-out/graph.html
 graphify-out/.graphify_*
 graphify-out/20*/
-graphify-out/
-graphify-out/*

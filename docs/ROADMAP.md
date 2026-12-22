@@ -98,11 +98,11 @@ Exit criteria: each feature has docs, tests and a changelog entry. Do not start 
 Goal: make releases repeatable.
 
 Tasks:
-- [ ] Add a GitHub Actions workflow: `npm ci`, typecheck, test, build on Node 22 and 24.
-- [ ] Add Docker build and a smoke run in CI.
-- [ ] Add a tag-driven release: changelog check, version bump, GHCR image, GitHub release.
-- [ ] Add an issue template for adapter drift with a sanitized response sample.
-- [ ] Initialize a git repository and tag `v1.0.0` once Phase 0 passes.
+- [x] Add a GitHub Actions workflow: `npm ci`, typecheck, test, build on Node 22 and 24. (CI also runs secret scan and `npm audit`.)
+- [x] Add Docker build and a smoke run in CI.
+- [ ] Add a tag-driven release: GHCR image and GitHub release on `v*` tags are done; changelog check and version bump are still manual.
+- [x] Add an issue template for adapter drift with a sanitized response sample.
+- [ ] Tag `v1.0.0` once Phase 0 passes.
 
 Exit criteria: a new tag produces a green pipeline and a published image.
 

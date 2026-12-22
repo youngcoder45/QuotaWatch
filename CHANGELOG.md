@@ -5,6 +5,26 @@ All notable changes to QuotaWatch are recorded in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Overview "All Providers" table: one row per provider with tightest limit, % used, ETA, reset time, 24h spend, data source and a "No live data" warning.
+- Per-account 24h spend in telemetry, built from logged requests.
+- Fixture-based poller tests for OpenRouter, OpenAI admin, Cloudflare, OpenCode and Z.ai, with sanitized samples in `apps/server/test/fixtures/`.
+- `docs/PROVIDERS.md`, `SECURITY.md`, `CONTRIBUTING.md` and `docs/ALL_IN_ONE_PLAN.md`.
+- GitHub issue forms (bug, feature, docs, provider adapter drift), pull request template, Dependabot config, CI workflow (secret scan, checks on Node 22/24, audit, Docker smoke test), CodeQL workflow and tag-driven release workflow (GHCR image + GitHub release).
+- `npm run check:secrets` secret scan for tracked files, also run in CI.
+- Graphify code graph and agent rules in `AGENTS.md`.
+
+### Fixed
+
+- OpenCode poller now reads the usage endpoint and export URL from account config, and still accepts the old secret location. Export rows with ISO timestamps now filter by day.
+- OpenAI admin poller starts at 00:00 UTC with 24 hourly buckets, so it no longer misses the last hour of the UTC day.
+- Z.ai poller reads real `rawType`, `usage` (limit), `remaining` and `unit` fields and throws on a rejected key returned in an HTTP 200 envelope.
+- OpenRouter poller uses the account base URL and skips empty payloads. Cloudflare marks GraphQL errors as `GRAPHQL_ERROR` without wiping the local estimate.
+- Removed two broken untracked debug scripts that failed server typecheck.
+
 ## [1.0.0] - 2026-12-22
 
 First complete release. Built from the QuotaWatch build spec.
@@ -66,4 +86,5 @@ Verified on 2026-12-22:
 
 See `docs/AUDIT.md` for open findings and `docs/ROADMAP.md` for the next planned work.
 
-[1.0.0]: https://example.invalid/quotawatch/releases/tag/v1.0.0
+[Unreleased]: https://github.com/youngcoder45/QuotaWatch/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/youngcoder45/QuotaWatch/releases/tag/v1.0.0

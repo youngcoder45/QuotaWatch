@@ -16,7 +16,8 @@
     "start": "npm run start -w @quotawatch/server",
     "seed:demo": "npm run seed:demo -w @quotawatch/server",
     "seed:clear-demo": "npm run seed:clear-demo -w @quotawatch/server",
-    "seed": "npm run seed -w @quotawatch/server"
+    "seed": "npm run seed -w @quotawatch/server",
+    "check:secrets": "node scripts/check-secrets.mjs"
   },
   "devDependencies": {
     "concurrently": "^9.1.2"

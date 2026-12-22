@@ -1,0 +1,53 @@
+name: Provider adapter drift
+description: A provider API changed and a poller or parser no longer works.
+title: "[Adapter]: "
+labels: ["adapter-drift", "needs triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this form when a provider changes its usage, balance or rate-limit response.
+
+        **Redact secrets.** Replace API keys, tokens, account IDs, emails and request IDs. The sample response you paste is public.
+  - type: input
+    id: adapter
+    attributes:
+      label: Adapter id
+      placeholder: e.g. openrouter, openai, cloudflare, opencode, zai
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Affected data source
+      options:
+        - Direct poll (LIVE_API)
+        - Response headers (LIVE_HEADER)
+        - Proxy meter (PROXY_METER)
+        - Local daemon (LOCAL_DAEMON)
+        - Manual (MANUAL)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: QuotaWatch version or commit
+      placeholder: e.g. v1.0.0 or 411d122
+  - type: textarea
+    id: symptom
+    attributes:
+      label: What broke?
+      description: Error text, wrong numbers, empty buckets, poller stale alert, and so on.
+    validations:
+      required: true
+  - type: textarea
+    id: sample
+    attributes:
+      label: Sanitized response sample or headers
+      description: Keys, tokens and account identifiers removed.
+      render: json
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected fields or behavior
+      description: What the provider response or dashboard shows for the same period.
