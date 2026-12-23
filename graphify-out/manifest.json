@@ -924,6 +924,24 @@
     "ast_hash": "39648a0cb0db62f9a64c4311fedd1c2b",
     "semantic_hash": ""
   },
+  "scripts/telemetry-client.mjs": {
+    "mtime": 1798049967.6397762,
+    "seen": 1798049968.7143497,
+    "ast_hash": "af8d2f4ed314b10e934438635cdcf84b",
+    "semantic_hash": ""
+  },
+  "scripts/telemetry-client.test.mjs": {
+    "mtime": 1798049967.642914,
+    "seen": 1798049968.7143512,
+    "ast_hash": "5b08fed77b61432f89881878466f06f5",
+    "semantic_hash": ""
+  },
+  "scripts/telemetry-import.mjs": {
+    "mtime": 1798049947.818761,
+    "seen": 1798049968.7143521,
+    "ast_hash": "3f85d492d2bc8733da8af2d97e8b384f",
+    "semantic_hash": ""
+  },
   "package-lock.json": {
     "mtime": 1797934442.5658598,
     "seen": 1797958726.569534,
