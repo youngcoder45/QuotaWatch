@@ -1357,7 +1357,7 @@ export interface TelemetrySnapshot {
     ollamaOffPeak: boolean;
     utcNow: string;
     demoAccounts: number;
-    accounting: { reportedUsd: number | null; provisionalUsd: number | null; unknownScopes: number; scopeCount: number };
+    accounting: { reportedUsd: number | null; provisionalUsd: number | null; unknownScopes: number; scopeCount: number; unverifiedScopes: number };
   };
   priority: Array<{
     accountId: string;
@@ -1598,7 +1598,7 @@ export function buildTelemetry(db: Db): TelemetrySnapshot {
     )
     .get(now - 24 * 3600_000) as { requests: number; tokens: number; spend: number };
 
-  const uniqueScopes = new Map(accountTelemetry.filter(a => !a.demo && a.accounting).map(a => [a.accounting!.scopeId, a.accounting!.cost]));
+  const uniqueScopes = new Map(accountTelemetry.filter(a => !a.demo && a.accounting && a.config.billingScope).map(a => [a.accounting!.scopeId, a.accounting!.cost]));
   const values = [...uniqueScopes.values()];
   const reported = values.filter(v => v.reported != null);
   const provisional = values.filter(v => v.provisional != null);
@@ -1625,6 +1625,7 @@ export function buildTelemetry(db: Db): TelemetrySnapshot {
         provisionalUsd: provisional.length ? provisional.reduce((n, v) => n + v.provisional!, 0) : null,
         unknownScopes: values.filter(v => v.coverage === 'unknown' || v.coverage === 'partial' || v.coverage === 'local_only' || v.unknownEvents > 0).length,
         scopeCount: values.length,
+        unverifiedScopes: new Set(accountTelemetry.filter(a => !a.demo && a.accounting && !a.config.billingScope).map(a => a.accounting!.scopeId)).size,
       },
     },
     priority,

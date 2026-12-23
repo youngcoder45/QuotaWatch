@@ -1,7 +1,7 @@
 # Graph Report - quotawatch  (2026-12-23)
 
 ## Corpus Check
-- 145 files · ~102,244 words
+- 145 files · ~102,381 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 7 file(s) not represented in the graph (top: (none) 5, .example 1, .tsbuildinfo 1)
 
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `0d071eb8`
+- Built from commit: `5f0ba7db`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -67,12 +67,14 @@
 4. `createProxyHandler()` - 30 edges
 5. `post()` - 28 edges
 6. `classifyGeneric()` - 27 edges
-7. `buildTelemetry()` - 26 edges
-8. `evaluateAlerts()` - 26 edges
+7. `evaluateAlerts()` - 26 edges
+8. `buildTelemetry()` - 26 edges
 9. `ProviderAdapter` - 25 edges
 10. `ParsedLimitSignal` - 25 edges
 
 ## Surprising Connections (you probably didn't know these)
+- `worker()` --calls--> `pollAccount()`  [EXTRACTED]
+  apps/server/src/routes/accounts.ts → apps/server/src/poller/index.ts
 - `extractBalance()` --calls--> `post()`  [EXTRACTED]
   apps/web/src/components/AddProviderModal.tsx → apps/web/src/lib/api.ts
 - `toggleEnabled()` --calls--> `patch()`  [EXTRACTED]
@@ -81,8 +83,6 @@
   apps/web/src/pages/Alerts.tsx → apps/web/src/lib/api.ts
 - `toggleRule()` --calls--> `patch()`  [EXTRACTED]
   apps/web/src/pages/Alerts.tsx → apps/web/src/lib/api.ts
-- `remove()` --calls--> `del()`  [EXTRACTED]
-  apps/web/src/pages/Providers.tsx → apps/web/src/lib/api.ts
 
 ## Import Cycles
 - None detected.
@@ -262,7 +262,7 @@ Nodes (4): secret-scan, name, runs-on, timeout-minutes
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `jobs` connect `ci.yml` to `checks`, `docker`, `secret-scan`?**
-  _High betweenness centrality (0.027) - this node is a cross-community bridge._
+  _High betweenness centrality (0.030) - this node is a cross-community bridge._
 - **Are the 3 inferred relationships involving `createProxyHandler()` (e.g. with `.feed()` and `.finish()`) actually correct?**
   _`createProxyHandler()` has 3 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `RFC-3339` to the rest of the system?**
@@ -270,8 +270,8 @@ _Questions this graph is uniquely positioned to answer:_
 - **Should `registry.ts` be split into smaller, more focused modules?**
   _Cohesion score 0.059776864357017026 - nodes in this community are weakly interconnected._
 - **Why does `drizzle-orm` connect `getSqlite` to `alerts.ts`, `poller/index.ts`, `server/package.json`, `monitor.ts`, `routes/settings.ts`, `schema.ts`, `accounts.ts`, `routes/ingest.ts`?**
-  _High betweenness centrality (0.017) - this node is a cross-community bridge._
+  _High betweenness centrality (0.018) - this node is a cross-community bridge._
 - **Should `handler.ts` be split into smaller, more focused modules?**
   _Cohesion score 0.07380520266182698 - nodes in this community are weakly interconnected._
-- **Why does `docker` connect `docker` to `ci.yml`, `steps`?**
-  _High betweenness centrality (0.016) - this node is a cross-community bridge._
+- **Why does `vitest` connect `getSqlite` to `registry.ts`, `handler.ts`, `alerts.ts`, `server/package.json`, `evaluator.ts`, `windows.ts`, `routes/settings.ts`, `migrate.ts`, `routes/ingest.ts`?**
+  _High betweenness centrality (0.017) - this node is a cross-community bridge._

@@ -31,3 +31,13 @@ it('backfills once and preserves evidence after proxy logs are deleted', () => {
   getSqlite().prepare('DELETE FROM request_logs').run();
   expect(getSqlite().prepare('SELECT COUNT(*) as n FROM telemetry_observations WHERE scope_id = ?').get(ensureScope(getSqlite(), a))).toEqual({ n: 1 });
 });
+
+it('excludes unverified billing identities from global sums instead of risking duplicates', () => {
+  const now = Date.UTC(2026, 11, 23, 12);
+  const { db } = initDb(':memory:');
+  ensureDefaults(db);
+  const unknown = db.insert(schema.providerAccounts).values({ id: 'x', slug: 'x', adapterId: 'openai', label: 'X', createdAt: 1, updatedAt: 1 }).returning().get();
+  ingestReport(getSqlite(), unknown, { stream: 'costs', metric: 'cost', unit: 'USD', startAt: Date.UTC(2026, 11, 1), endAt: now, value: 10, observedAt: now, complete: false, revision: '1' });
+  vi.spyOn(Date, 'now').mockReturnValue(now);
+  expect(buildTelemetry(db).summary.accounting).toMatchObject({ reportedUsd: null, unverifiedScopes: 1 });
+});

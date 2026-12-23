@@ -204,7 +204,8 @@ export default function Overview() {
           <div className="panel-title">Month-to-date Reported Spend</div>
           <div className="mono text-[20px] mt-1">{fmtUsd(summary.accounting?.reportedUsd, true)}</div>
           <div className="text-[11px] text-muted mt-0.5">{summary.accounting?.provisionalUsd != null ? fmtUsd(summary.accounting.provisionalUsd, true) + ' local estimate (may overlap)' : 'Local cost unknown'}
-            <div>{summary.accounting?.unknownScopes ?? 0} scopes with incomplete coverage · UTC month</div></div>
+            <div>{summary.accounting?.unknownScopes ?? 0} scopes with incomplete coverage · UTC month</div>
+            <div>{summary.accounting?.unverifiedScopes ?? 0} unverified billing scopes excluded</div></div>
         </div>
       </div>
 
@@ -233,6 +234,7 @@ export default function Overview() {
                   <th className="th">ETA to 0</th>
                   <th className="th">Reset in</th>
                   <th className="th">MTD spend (UTC)</th>
+                  <th className="th">Reported balances</th>
                   <th className="th">Risk</th>
                 </tr>
               </thead>
@@ -287,7 +289,12 @@ export default function Overview() {
                       <td className="td mono">
                         {bucket ? fmtDuration(bucket.metrics.timeUntilResetSeconds) : '—'}
                       </td>
-                      <td className="td"><AccountingValue value={account.accounting?.cost} /></td>
+                      <td className="td"><AccountingValue value={account.accounting?.cost} />
+                        {!account.config.billingScope && <div className="text-[10px] text-warn">Set billing scope to include in global totals</div>}
+                      </td>
+                      <td className="td mono">{account.buckets.filter(b => b.bucketKind === 'USD_BALANCE' && b.remaining != null).map(b =>
+                        <div key={b.id}>{fmtUnit(b.remaining, b.unit)} <span className="text-[10px] text-muted">{b.label}</span></div>
+                      )}</td>
                       <td className="td">
                         {hasData ? (
                           <RiskBadge level={account.riskLevel} />
