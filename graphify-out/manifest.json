@@ -342,10 +342,10 @@
     "semantic_hash": "404e9fedabc81cc4d0ca3e15f43651a8"
   },
   "apps/server/test/adapters.test.ts": {
-    "mtime": 1797936608.1500018,
-    "seen": 1797958726.5660672,
-    "ast_hash": "1182960ce5c84a1e81970275c4fef3e4",
-    "semantic_hash": "1182960ce5c84a1e81970275c4fef3e4"
+    "mtime": 1798051084.001565,
+    "seen": 1798051085.9266214,
+    "ast_hash": "bc720f113844ba6f39788cb7c45a2d04",
+    "semantic_hash": ""
   },
   "apps/server/test/alerts.test.ts": {
     "mtime": 1797936608.162002,
@@ -649,9 +649,9 @@
     "semantic_hash": ""
   },
   "docs/TESTING.md": {
-    "mtime": 1798050931.7001567,
-    "seen": 1798050932.7263157,
-    "ast_hash": "f558cbcd0368152dea35b07a8f3a7fab",
+    "mtime": 1798051084.0017664,
+    "seen": 1798051085.9266875,
+    "ast_hash": "be0e5d0360b6b9122ba62fd8d9bb120c",
     "semantic_hash": ""
   },
   "apps/server/test/fixtures/cloudflare-errors.json": {

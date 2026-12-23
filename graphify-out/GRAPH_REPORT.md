@@ -1,7 +1,7 @@
 # Graph Report - quotawatch  (2026-12-24)
 
 ## Corpus Check
-- 146 files · ~104,920 words
+- 146 files · ~104,923 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 7 file(s) not represented in the graph (top: (none) 5, .example 1, .tsbuildinfo 1)
 
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `c2e8209d`
+- Built from commit: `0a606b34`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -287,7 +287,7 @@ Nodes (3): bus, BusClient, EventBus
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `jobs` connect `ci.yml` to `checks`, `docker`, `secret-scan`?**
-  _High betweenness centrality (0.032) - this node is a cross-community bridge._
+  _High betweenness centrality (0.033) - this node is a cross-community bridge._
 - **Are the 3 inferred relationships involving `createProxyHandler()` (e.g. with `.feed()` and `.finish()`) actually correct?**
   _`createProxyHandler()` has 3 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `RFC-3339` to the rest of the system?**
@@ -295,7 +295,7 @@ _Questions this graph is uniquely positioned to answer:_
 - **Should `registry.ts` be split into smaller, more focused modules?**
   _Cohesion score 0.06322580645161291 - nodes in this community are weakly interconnected._
 - **Why does `vitest` connect `telemetry/ingest.ts` to `registry.ts`, `handler.ts`, `alerts.ts`, `server/package.json`, `windows.ts`, `accounts.ts`, `evaluator.ts`, `db/index.ts`, `migrate.ts`, `getSqlite`?**
-  _High betweenness centrality (0.015) - this node is a cross-community bridge._
+  _High betweenness centrality (0.018) - this node is a cross-community bridge._
 - **Should `handler.ts` be split into smaller, more focused modules?**
   _Cohesion score 0.06994535519125683 - nodes in this community are weakly interconnected._
 - **Why does `checks` connect `checks` to `ci.yml`, `steps`?**

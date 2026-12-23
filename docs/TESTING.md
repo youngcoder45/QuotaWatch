@@ -11,7 +11,7 @@ npm run build          # server tsup + web vite build
 Last verified run: 2026-12-24.
 
 - Server and web typecheck: exit 0.
-- Server suite: 21 files, 129 tests passed.
+- Server suite: 21 files, 130 tests passed.
 - Node collector suite: 2 tests passed.
 - Production build: exit 0.
 - Secret scan: exit 0.

@@ -138,7 +138,7 @@ describe('Cloudflare empty GraphQL must never wipe local proxy neuron estimate',
     closeDb();
   });
 
-  it('keeps max(graphql, local proxy estimate) and never overwrites with 0', () => {
+  it('keeps a local estimate with explicit fallback provenance when GraphQL is empty', () => {
     const db = getDb();
     const now = Date.now();
     const accountId = randomUUID();
@@ -197,7 +197,8 @@ describe('Cloudflare empty GraphQL must never wipe local proxy neuron estimate',
     const bucket = db.select().from(schema.quotaBuckets).get()!;
     expect(bucket.usedValue).toBe(1700);
     expect(bucket.remainingValue).toBe(8300);
-    expect(bucket.telemetrySource).toBe('LIVE_API');
+    expect(bucket.telemetrySource).toBe('PROXY_METER');
+    expect(bucket.confidence).toBe('low');
     const meta = JSON.parse(bucket.rawMetadataJson);
     expect(meta.graphqlEmpty).toBe(true);
     expect(meta.status).toBe('GRAPHQL_EMPTY_OR_DELAYED');
