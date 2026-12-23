@@ -1,0 +1,65 @@
+import type Database from 'better-sqlite3';
+import type { Metric, ReconciledMetric } from '../telemetry/types';
+
+interface Observation {
+  attempt_key: string; source: string; occurred_at: number; received_at: number;
+  requests: number | null; tokens: number | null; cost_usd: number | null; estimated: number;
+}
+interface Report {
+  id: number; stream: string; start_at: number; end_at: number; value: number; complete: number; observed_at: number;
+}
+const preference: Record<string, number> = { proxy: 0, sdk: 1, cli: 2, legacy: 3 };
+/** Aggregate reports cover events; they are never added to the events they cover. */
+export function reconcileMetric(sqlite: Database.Database, scopeId: string, metric: Metric, from: number, to: number): ReconciledMetric {
+  if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from < 0 || to <= from) throw new Error('Invalid reconciliation interval.');
+  const field = metric === 'cost' ? 'cost_usd' : metric;
+  const rows = sqlite.prepare('SELECT * FROM telemetry_observations WHERE scope_id = ? ORDER BY occurred_at, received_at, id').all(scopeId) as Observation[];
+  const attempts = new Map<string, Observation[]>();
+  for (const row of rows) {
+    const list = attempts.get(row.attempt_key) || [];
+    list.push(row);
+    attempts.set(row.attempt_key, list);
+  }
+  const reports = sqlite.prepare(`SELECT * FROM provider_reports
+    WHERE scope_id = ? AND metric = ? AND start_at < ? AND end_at > ?
+    ORDER BY observed_at DESC, id DESC`).all(scopeId, metric, to, from) as Report[];
+  const latest = new Map<string, Report>();
+  for (const report of reports) {
+    const key = JSON.stringify([report.stream, report.start_at, report.end_at]);
+    if (!latest.has(key)) latest.set(key, report);
+  }
+  const selected = [...latest.values()].sort((a, b) => a.start_at - b.start_at || a.end_at - b.end_at);
+  const ambiguous = selected.some((r, i) => r.start_at < from || r.end_at > to || !r.complete || (i > 0 && r.start_at < selected[i - 1].end_at));
+  const contained = selected.filter(r => r.start_at >= from && r.end_at <= to);
+  const reported = contained.length && !contained.some((r, i) => i > 0 && r.start_at < contained[i - 1].end_at)
+    ? contained.reduce((sum, r) => sum + r.value, 0) : null;
+  let provisional = 0;
+  let localCount = 0;
+  let unknownEvents = 0;
+  for (const observations of attempts.values()) {
+    // Earliest observation fixes attempt time; provider IDs must identify attempts, not retries.
+    const occurredAt = observations[0].occurred_at;
+    if (occurredAt < from || occurredAt >= to) continue;
+    if (selected.some(r => r.complete && r.start_at <= occurredAt && r.end_at > occurredAt)) continue;
+    observations.sort((a, b) => a.estimated - b.estimated || preference[a.source] - preference[b.source] || a.received_at - b.received_at);
+    const known = observations.find(r => r[field] != null);
+    localCount++;
+    if (known) provisional += known[field]!;
+    else unknownEvents++;
+  }
+  const hasLocal = localCount > 0;
+  const coverage = selected.length ? (ambiguous ? 'partial' : 'reported') : hasLocal ? 'local_only' : 'unknown';
+  return {
+    reported, provisional: hasLocal ? provisional : null,
+    total: ambiguous || unknownEvents || (!selected.length && !hasLocal) ? null : (reported || 0) + provisional,
+    coverage, unknownEvents,
+  };
+}
+export function reconcileScope(sqlite: Database.Database, scopeId: string, from: number, to: number) {
+  return {
+    scopeId, from, to,
+    cost: reconcileMetric(sqlite, scopeId, 'cost', from, to),
+    requests: reconcileMetric(sqlite, scopeId, 'requests', from, to),
+    tokens: reconcileMetric(sqlite, scopeId, 'tokens', from, to),
+  };
+}
