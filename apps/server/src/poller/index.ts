@@ -56,7 +56,7 @@ export async function pollAccount(
   if (!account) return { ok: false, error: 'Account not found' };
   const adapter = getAdapter(account.adapterId);
   if (!adapter) return { ok: false, error: `No adapter for "${account.adapterId}"` };
-  if (account.demo === 1) {
+  if (account.demo === 1 || accountRowToLike(account).config.manualOnly === true) {
     return { ok: true, snapshots: 0 };
   }
   if (inProgress.has(accountId)) return { ok: false, error: 'Poll already in progress' };

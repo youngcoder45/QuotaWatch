@@ -22,3 +22,17 @@ it('isolates collector authority, acknowledges replays, rolls back bad batches a
     expect((await ctx.app.inject({ method: 'POST', url: '/api/ingest/events', headers, payload: { version: 1, events } })).statusCode).toBe(401);
   } finally { await ctx.close(); }
 });
+
+it('merges an initialized billing identity while preserving evidence', async () => {
+  const ctx = await createTestContext(registerIngestRoutes);
+  try {
+    const owner = createOwner(ctx.db);
+    ctx.db.insert(schema.providerAccounts).values({ id: 'a', slug: 'a', adapterId: 'openai', label: 'A', createdAt: 1, updatedAt: 1 }).run();
+    const headers = { cookie: sessionCookieFor(owner) };
+    await ctx.app.inject({ url: '/api/accounts/a/accounting', headers });
+    const result = await ctx.app.inject({ method: 'POST', url: '/api/accounts/a/billing-scope', headers, payload: { billingScope: 'org-shared' } });
+    expect(result.statusCode).toBe(200);
+    const current = await ctx.app.inject({ url: '/api/accounts/a/accounting', headers });
+    expect(current.json().scopeId).toBe(result.json().scopeId);
+  } finally { await ctx.close(); }
+});

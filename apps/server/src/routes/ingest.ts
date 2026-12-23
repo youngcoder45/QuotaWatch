@@ -12,6 +12,31 @@ import type { UsageObservation } from '../telemetry/types';
 
 export function registerIngestRoutes(app: FastifyInstance, db: Db): void {
   const auth = { preHandler: requireAuth(db) };
+  app.post('/api/accounts/:id/billing-scope', auth, async req => {
+    const id = (req.params as { id: string }).id;
+    const account = db.select().from(schema.providerAccounts).where(eq(schema.providerAccounts.id, id)).get();
+    if (!account) throw new HttpError(404, 'not_found', 'Account not found.');
+    const external = bodyJson(req).billingScope;
+    if (typeof external !== 'string' || !external.trim() || external.length > 256) throw new HttpError(400, 'invalid_scope', 'A billingScope of 1–256 characters is required.');
+    const sqlite = getSqlite();
+    const scopeId = sqlite.transaction(() => {
+      const previous = ensureScope(sqlite, account);
+      const oldScope = sqlite.prepare('SELECT external_id FROM billing_scopes WHERE id = ?').get(previous) as { external_id: string };
+      if (oldScope.external_id === external.trim()) return previous;
+      const links = sqlite.prepare('SELECT COUNT(*) as n FROM account_scopes WHERE scope_id = ?').get(previous) as { n: number };
+      if (links.n !== 1) throw new HttpError(409, 'shared_scope', 'This account already shares history. Shared scopes cannot be split automatically.');
+      const config = { ...JSON.parse(account.configJson || '{}'), billingScope: external.trim() };
+      sqlite.prepare('DELETE FROM account_scopes WHERE account_id = ?').run(id);
+      const next = ensureScope(sqlite, { ...account, configJson: JSON.stringify(config) });
+      sqlite.prepare('UPDATE telemetry_observations SET scope_id = ? WHERE scope_id = ?').run(next, previous);
+      // Retain both report histories; reconciliation selects the latest revision per interval.
+      sqlite.prepare("UPDATE provider_reports SET scope_id = ?, revision = revision || ':merged:' || id WHERE scope_id = ?").run(next, previous);
+      sqlite.prepare('UPDATE provider_accounts SET config_json = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(config), Date.now(), id);
+      return next;
+    })();
+    notifyTelemetryDirty();
+    return { scopeId };
+  });
   app.post('/api/accounts/:id/collector-tokens', auth, async req => {
     const id = (req.params as { id: string }).id;
     if (!db.select().from(schema.providerAccounts).where(eq(schema.providerAccounts.id, id)).get()) throw new HttpError(404, 'not_found', 'Account not found.');

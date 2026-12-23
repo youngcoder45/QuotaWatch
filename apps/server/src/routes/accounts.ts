@@ -294,12 +294,12 @@ export function registerAccountRoutes(app: FastifyInstance, db: Db): void {
 
     // Required credentials check.
     for (const field of adapter.credentialFields) {
-      if (field.key.startsWith('config.')) continue;
+      if (field.key.startsWith('config.') || config.manualOnly === true) continue;
       if (field.required && !secrets[field.key]?.trim()) {
         return reply.code(400).send({ error: 'missing_credential', message: `${field.label} is required.` });
       }
     }
-    if (adapter.needsKey && Object.values(secrets).every((v) => !v.trim())) {
+    if (config.manualOnly !== true && adapter.needsKey && Object.values(secrets).every((v) => !v.trim())) {
       return reply.code(400).send({ error: 'missing_credential', message: `${adapter.displayName} needs an API key (or admin key).` });
     }
 
@@ -354,6 +354,10 @@ export function registerAccountRoutes(app: FastifyInstance, db: Db): void {
     let nextConfig = existingConfig;
     if (body.config && typeof body.config === 'object') {
       nextConfig = withConfigDefaults(adapter, body.config);
+    }
+    if ((nextConfig.billingScope || '') !== (existingConfig.billingScope || '')) {
+      const linked = getSqlite().prepare('SELECT scope_id FROM account_scopes WHERE account_id = ?').get(row.id);
+      if (linked) return reply.code(409).send({ error: 'scope_locked', message: 'Use POST /api/accounts/:id/billing-scope to change an initialized billing identity and merge its history.' });
     }
     let nextSecrets = decryptJson<Record<string, string>>(row.encryptedSecretsJson);
     let secretsChanged = false;
@@ -821,6 +825,10 @@ export function registerAccountRoutes(app: FastifyInstance, db: Db): void {
     }
 
     const now = Date.now();
+    const capturedAt = typeof body.capturedAt === 'string' ? Date.parse(body.capturedAt) : Number(body.capturedAt);
+    if (!Number.isSafeInteger(capturedAt) || capturedAt <= 0 || capturedAt > now + 300_000 || now - capturedAt > 86_400_000) {
+      return reply.code(400).send({ error: 'invalid_capture_time', message: 'A capturedAt timestamp within the last 24 hours is required.' });
+    }
     const shared = body.shared && typeof body.shared === 'object' ? body.shared : {};
     const partner = body.partner && typeof body.partner === 'object' ? body.partner : {};
     const buckets = db.select().from(schema.quotaBuckets).where(eq(schema.quotaBuckets.accountId, account.id)).all();
@@ -831,6 +839,8 @@ export function registerAccountRoutes(app: FastifyInstance, db: Db): void {
       if (!Number.isFinite(value)) return false;
       const clamped = Math.max(0, Math.min(100, value));
       const meta = parseJson<Record<string, any>>(bucket.rawMetadataJson, {});
+      if (Number(meta.capturedAt || 0) >= capturedAt || bucket.manualOverride) return false;
+      meta.capturedAt = capturedAt;
       meta.ingestedAt = now;
       meta.source = 'scripts/antigravity-sync.mjs (read-only local connector)';
       db.update(schema.quotaBuckets)
@@ -844,7 +854,7 @@ export function registerAccountRoutes(app: FastifyInstance, db: Db): void {
           manualOverride: 0,
           resetAt: bucket.resetAt ?? nextResetAt(bucket.windowKind as any, bucketResetRule(bucket), now),
           rawMetadataJson: JSON.stringify(meta),
-          updatedAt: now,
+          updatedAt: capturedAt,
         })
         .where(eq(schema.quotaBuckets.id, bucket.id))
         .run();

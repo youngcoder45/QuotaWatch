@@ -56,12 +56,12 @@ export function getAdapter(id: string): ProviderAdapter | undefined {
 
 /** Presets for a new account. Adapters with tier/plan logic build them from the account config. */
 export function getPresetsForAccount(adapter: ProviderAdapter, account: AccountLike): BucketPreset[] {
-  try {
-    if (adapter.buildDefaultPresets) return adapter.buildDefaultPresets(account);
-  } catch {
-    /* fall back to the static preset */
+  let presets = adapter.defaultLimitsPreset;
+  try { presets = adapter.buildDefaultPresets?.(account) || presets; } catch { /* use static defaults */ }
+  if (account.config.manualOnly === true || (!adapter.telemetryModes.includes('LIVE_API') && !adapter.telemetryModes.includes('LOCAL_DAEMON') && account.config.proxyMeter !== true)) {
+    return presets.map(p => ({ ...p, telemetrySource: 'MANUAL' as const }));
   }
-  return adapter.defaultLimitsPreset;
+  return presets;
 }
 
 /** Resolve the upstream base URL for proxy requests. */
@@ -85,6 +85,8 @@ export function adapterCatalog() {
     docsHint: adapter.docsHint,
     credentialFields: adapter.credentialFields,
     configFields: [
+      { key: 'manualOnly', label: 'Manual tracking (no provider credentials required)', type: 'boolean', default: false },
+      { key: 'proxyMeter', label: 'Enable optional proxy metering presets', type: 'boolean', default: false },
       { key: 'billingScope', label: 'Billing scope ID (optional)', type: 'text', help: 'Use the same provider organization/project identity for credentials reporting the same usage. Set before first collection; scope is then fixed.' },
       ...(adapter.configFields || []),
     ],
