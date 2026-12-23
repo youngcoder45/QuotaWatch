@@ -1,7 +1,7 @@
 # Graph Report - quotawatch  (2026-12-24)
 
 ## Corpus Check
-- 146 files · ~103,152 words
+- 146 files · ~104,057 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 7 file(s) not represented in the graph (top: (none) 5, .example 1, .tsbuildinfo 1)
 
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `c7d85c28`
+- Built from commit: `7ea6df52`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -66,8 +66,8 @@
 3. `registerAccountRoutes()` - 33 edges
 4. `post()` - 31 edges
 5. `createProxyHandler()` - 30 edges
-6. `buildTelemetry()` - 27 edges
-7. `classifyGeneric()` - 27 edges
+6. `classifyGeneric()` - 27 edges
+7. `buildTelemetry()` - 27 edges
 8. `evaluateAlerts()` - 26 edges
 9. `ProviderAdapter` - 25 edges
 10. `ParsedLimitSignal` - 25 edges
@@ -258,16 +258,16 @@ Nodes (4): secret-scan, name, runs-on, timeout-minutes
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `jobs` connect `ci.yml` to `checks`, `docker`, `secret-scan`?**
-  _High betweenness centrality (0.035) - this node is a cross-community bridge._
+  _High betweenness centrality (0.029) - this node is a cross-community bridge._
 - **Are the 3 inferred relationships involving `createProxyHandler()` (e.g. with `.feed()` and `.finish()`) actually correct?**
   _`createProxyHandler()` has 3 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `RFC-3339` to the rest of the system?**
   _1 weakly-connected nodes found - possible missing edges._
 - **Should `registry.ts` be split into smaller, more focused modules?**
   _Cohesion score 0.0630967741935484 - nodes in this community are weakly interconnected._
-- **Why does `drizzle-orm` connect `src/index.ts` to `handler.ts`, `alerts.ts`, `server/package.json`, `monitor.ts`, `accounts.ts`, `auth.ts`, `routes/settings.ts`, `src/index.ts`?**
-  _High betweenness centrality (0.015) - this node is a cross-community bridge._
+- **Why does `vitest` connect `src/index.ts` to `registry.ts`, `handler.ts`, `alerts.ts`, `server/package.json`, `monitor.ts`, `vault.ts`, `http.ts`, `migrate.ts`?**
+  _High betweenness centrality (0.019) - this node is a cross-community bridge._
 - **Should `handler.ts` be split into smaller, more focused modules?**
   _Cohesion score 0.051228070175438595 - nodes in this community are weakly interconnected._
-- **Should `alerts.ts` be split into smaller, more focused modules?**
-  _Cohesion score 0.12380952380952381 - nodes in this community are weakly interconnected._
+- **Why does `ConcurrencyTracker` connect `ConcurrencyTracker` to `handler.ts`?**
+  _High betweenness centrality (0.016) - this node is a cross-community bridge._

@@ -21,3 +21,8 @@ graphify-out/graph.html
 graphify-out/.graphify_*
 graphify-out/20*/
 *plan.md
+
+# Local telemetry and Graphify hook state
+.quotawatch-spool/
+graphify-out/.pending_changes
+graphify-out/.rebuild.lock
