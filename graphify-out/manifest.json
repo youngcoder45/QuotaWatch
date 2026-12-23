@@ -54,9 +54,9 @@
     "semantic_hash": ""
   },
   "apps/server/src/engine/monitor.ts": {
-    "mtime": 1798050245.2000875,
-    "seen": 1798050245.5990133,
-    "ast_hash": "69d0a5a2f8f1d54afd238e8704a66d6c",
+    "mtime": 1798050318.90788,
+    "seen": 1798050323.32407,
+    "ast_hash": "37dda2e1166a060a2ca461226999f574",
     "semantic_hash": ""
   },
   "apps/server/src/engine/predictor.ts": {
@@ -108,10 +108,10 @@
     "semantic_hash": "9761f6914522b77fa2483ae3818efb7b"
   },
   "apps/server/src/lib/pricing.ts": {
-    "mtime": 1797934863.0529475,
-    "seen": 1797958726.5631602,
-    "ast_hash": "2fe8369709c173d132fe7d73780e6bc0",
-    "semantic_hash": "2fe8369709c173d132fe7d73780e6bc0"
+    "mtime": 1798050318.9070518,
+    "seen": 1798050323.3240879,
+    "ast_hash": "b32022a6a3d5ff9cfa91d52d9c2f3c00",
+    "semantic_hash": ""
   },
   "apps/server/src/lib/runtimeState.ts": {
     "mtime": 1797937077.0332634,
@@ -294,9 +294,9 @@
     "semantic_hash": "8ca1a449627da940ffd451131c179242"
   },
   "apps/server/src/proxy/handler.ts": {
-    "mtime": 1798050245.1991258,
-    "seen": 1798050245.599096,
-    "ast_hash": "e60ec8b6acabc9bac5214e8a554b6e61",
+    "mtime": 1798050318.9073596,
+    "seen": 1798050323.3241336,
+    "ast_hash": "2fb9a63d0d92982584f738be65f4f40e",
     "semantic_hash": ""
   },
   "apps/server/src/proxy/sse.ts": {
@@ -940,6 +940,12 @@
     "mtime": 1798049947.818761,
     "seen": 1798049968.7143521,
     "ast_hash": "3f85d492d2bc8733da8af2d97e8b384f",
+    "semantic_hash": ""
+  },
+  "apps/server/test/pricing.test.ts": {
+    "mtime": 1798050318.9104989,
+    "seen": 1798050323.3241894,
+    "ast_hash": "cc17feaf58edd5299b494d8c4c3c47d1",
     "semantic_hash": ""
   },
   "package-lock.json": {

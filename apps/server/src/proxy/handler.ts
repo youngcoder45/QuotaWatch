@@ -20,6 +20,7 @@ import { computeCostUsd, findModelPrice, type ModelPrice } from '../lib/pricing'
 import { pickRateLimitHeaders } from '../providers/parsers/headers';
 
 export interface ProxyLogRecord {
+  accountedCostUsd?: number | null;
   accountId: string;
   clientRequestId: string | null;
   model: string | null;
@@ -603,6 +604,7 @@ export function createProxyHandler(deps: ProxyDeps) {
       }
 
       // Cost / neurons (always estimated unless upstream reported cost).
+      let costKnown = costUsdOverride != null;
       let costUsd: number;
       let costMicrodollars: number;
       if (costUsdOverride != null) {
@@ -612,6 +614,7 @@ export function createProxyHandler(deps: ProxyDeps) {
         const estimatedByAdapter = adapter.estimateCostUsd
           ? adapter.estimateCostUsd(usageNumbers, model, accountLike(account), Date.now())
           : null;
+        costKnown = estimatedByAdapter != null || findModelPrice(deps.getPriceTable(), model).priceKey != null;
         costUsd =
           estimatedByAdapter != null
             ? estimatedByAdapter
@@ -656,6 +659,7 @@ export function createProxyHandler(deps: ProxyDeps) {
         isByok,
         clientRequestId,
       });
+      log.accountedCostUsd = costKnown ? costUsd : null;
       await deps.handleRequestComplete({ account, adapter, log, signals: parsedSignals, classified });
     } catch (error: any) {
       releaseConcurrency();

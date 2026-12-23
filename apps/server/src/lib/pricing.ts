@@ -62,17 +62,17 @@ export const DEFAULT_PRICE_TABLE: Record<string, ModelPrice> = {
 };
 
 /** Find the best matching price entry for a model id. */
-export function findModelPrice(table: Record<string, ModelPrice> | null | undefined, model: string | null | undefined): ModelPrice {
+export function findModelPrice(table: Record<string, ModelPrice> | null | undefined, model: string | null | undefined): ModelPrice & { priceKey: string | null } {
   const source = table && Object.keys(table).length > 0 ? table : DEFAULT_PRICE_TABLE;
   const key = (model || '').trim().toLowerCase();
-  const fallback = source.default || DEFAULT_PRICE_TABLE.default;
+  const fallback: ModelPrice & { priceKey: string | null } = { ...(source.default || DEFAULT_PRICE_TABLE.default), priceKey: null };
   if (!key) return fallback;
-  if (source[key]) return { ...fallback, ...source[key] };
+  if (source[key]) return { ...fallback, ...source[key], priceKey: key };
   // Strip a leading provider prefix (e.g. "openai/gpt-4o" -> "gpt-4o").
   const slash = key.indexOf('/');
   if (slash >= 0) {
     const tail = key.slice(slash + 1);
-    if (source[tail]) return { ...fallback, ...source[tail] };
+    if (source[tail]) return { ...fallback, ...source[tail], priceKey: tail };
   }
   // Match by longest key contained in the model string (e.g. "claude-sonnet-4-5-20250929").
   let best: string | null = null;
@@ -80,7 +80,7 @@ export function findModelPrice(table: Record<string, ModelPrice> | null | undefi
     if (candidate === 'default') continue;
     if (key.includes(candidate) && (!best || candidate.length > best.length)) best = candidate;
   }
-  if (best) return { ...fallback, ...source[best] };
+  if (best) return { ...fallback, ...source[best], priceKey: best };
   return fallback;
 }
 

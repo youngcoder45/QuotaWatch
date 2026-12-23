@@ -1183,7 +1183,7 @@ export async function handleProxyCompletion(db: Db, payload: ProxyCompletionPayl
       attemptId: log.clientRequestId?.startsWith('qw-attempt:') ? log.clientRequestId.slice(11) : undefined,
       upstreamRequestId: log.upstreamRequestId || undefined, model: log.model || undefined,
       requests: 1, tokens: log.inputTokens + log.outputTokens,
-      costUsd: log.costUsd, estimated: true,
+      costUsd: log.accountedCostUsd ?? null, estimated: true,
     });
   }
 
