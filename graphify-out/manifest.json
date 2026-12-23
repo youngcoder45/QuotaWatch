@@ -870,6 +870,18 @@
     "ast_hash": "062868d5a071d880413d29c4cc6c1fe1",
     "semantic_hash": ""
   },
+  "apps/server/src/telemetry/ingest.ts": {
+    "mtime": 1798049396.4575248,
+    "seen": 1798049400.0659938,
+    "ast_hash": "ef1c2bb493137e4813516a2db1eefd33",
+    "semantic_hash": ""
+  },
+  "apps/server/test/ingest.test.ts": {
+    "mtime": 1798049396.458525,
+    "seen": 1798049400.06603,
+    "ast_hash": "31a49c3dc9f1649ca97c9d41d383eb24",
+    "semantic_hash": ""
+  },
   "package-lock.json": {
     "mtime": 1797934442.5658598,
     "seen": 1797958726.569534,
