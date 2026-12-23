@@ -59,7 +59,15 @@ export function hasProxyHeaders(req: FastifyRequest): boolean {
 
 /** Loopback client on a direct connection. Never trusts forwarded requests. */
 export function isLoopbackRequest(req: FastifyRequest): boolean {
-  return isLoopbackIp(req.ip) && !hasProxyHeaders(req);
+  if (!isLoopbackIp(req.ip) || hasProxyHeaders(req)) return false;
+  if (req.raw?.socket?.remoteAddress && !isLoopbackIp(req.raw.socket.remoteAddress)) return false;
+  if (req.headers.host) {
+    try {
+      const host = new URL('http://' + req.headers.host).hostname.replace(/^\[|\]$/g, '');
+      if (!isLoopbackIp(host)) return false;
+    } catch { return false; }
+  }
+  return true;
 }
 
 /** Fastify parser setup: raw buffers; JSON is parsed strictly by bodyJson for /api routes. */
