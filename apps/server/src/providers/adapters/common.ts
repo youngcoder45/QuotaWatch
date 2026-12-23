@@ -13,7 +13,7 @@ import type {
 import { classifyGeneric } from '../parsers/errors';
 import { getHeader, num } from '../parsers/headers';
 import { parseResetTime } from '../parsers/duration';
-import { assertSafeOutboundUrl } from '../../lib/outbound';
+import { safeFetch } from '../../lib/safeFetch';
 
 export interface FetchJsonResult {
   ok: boolean;
@@ -29,11 +29,7 @@ export async function fetchJson(
   init: RequestInit = {},
   opts: { fetchImpl?: typeof fetch; timeoutMs?: number } = {},
 ): Promise<FetchJsonResult> {
-  const fetchImpl = opts.fetchImpl || fetch;
-  if (!opts.fetchImpl) {
-    // Production fetches: block loopback/private/metadata destinations (SSRF guard).
-    await assertSafeOutboundUrl(url);
-  }
+  const fetchImpl = opts.fetchImpl || safeFetch;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), opts.timeoutMs ?? 15_000);
   try {

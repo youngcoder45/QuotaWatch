@@ -5,6 +5,7 @@ import type { ClassifiedError, HeadersLike, ParsedLimitSignal, ProviderAdapter, 
 import { getAdapter, resolveUpstreamBase } from '../providers/registry';
 import { decryptJson, safeEqual } from '../crypto/vault';
 import { isLoopbackRequest } from '../lib/http';
+import { safeFetch } from '../lib/safeFetch';
 import { concurrency } from './concurrency';
 import {
   SseUsageParser,
@@ -95,7 +96,9 @@ const PROXY_METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 
 
 /** Loopback clients need no key. Non-loopback clients must send x-quotawatch-proxy-key = QUOTAWATCH_PROXY_TOKEN. */
 function proxyAuthorized(req: FastifyRequest): { ok: boolean; message?: string } {
-  if (isLoopbackRequest(req)) return { ok: true };
+  // Browser requests must never exercise stored inference credentials.
+  if (req.headers.origin || req.headers['sec-fetch-site']) return { ok: false, message: 'Browser proxy requests are disabled.' };
+  if (isLoopbackRequest(req) && !process.env.QUOTAWATCH_PROXY_TOKEN?.trim()) return { ok: true };
   const expected = process.env.QUOTAWATCH_PROXY_TOKEN?.trim();
   if (!expected) {
     return { ok: false, message: 'Remote proxy access is disabled. Set QUOTAWATCH_PROXY_TOKEN on the server.' };
@@ -357,6 +360,8 @@ export function createProxyHandler(deps: ProxyDeps) {
     );
 
     const controller = new AbortController();
+    const requestTimeout = setTimeout(() => controller.abort(), 300_000);
+    requestTimeout.unref();
     let clientAborted = false;
     let responseFinished = false;
     const onClose = () => {
@@ -398,7 +403,7 @@ export function createProxyHandler(deps: ProxyDeps) {
     };
 
     const doFetch = () =>
-      fetch(upstreamUrl, {
+      safeFetch(upstreamUrl, {
         method,
         headers: outHeaders,
         body: sendBodyForFetch(),
@@ -678,6 +683,7 @@ export function createProxyHandler(deps: ProxyDeps) {
       }
     } finally {
       releaseConcurrency();
+      clearTimeout(requestTimeout);
       reply.raw.removeListener('close', onClose);
     }
   };
