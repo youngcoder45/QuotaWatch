@@ -1,3 +1,5 @@
+import { reconcileScope } from './reconcile';
+import { ensureScope } from '../telemetry/ingest';
 import { ingestObservation } from '../telemetry/ingest';
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
@@ -585,6 +587,7 @@ function ratesForBucket(db: Db, account: ProviderAccountRow, bucket: QuotaBucket
     .all(bucket.id, snapsFrom, now) as { ts: number; used: number | null; remaining: number | null }[];
   const useRemaining = bucket.limitValue == null;
   const fromSnaps = (window: number): number | null => {
+    if (bucket.telemetrySource === 'LIVE_HEADER' && bucket.windowKind.startsWith('rolling_')) return null;
     const floor = burnWindowFloor(bucket, now, window);
     const pts = snaps.filter((s) => s.ts >= floor);
     if (pts.length < 2) return null;
@@ -606,8 +609,9 @@ function ratesForBucket(db: Db, account: ProviderAccountRow, bucket: QuotaBucket
   };
   let burn5m = fromSnaps(5 * 60_000);
   let burn30m = fromSnaps(30 * 60_000);
-  if (burn5m == null) burn5m = rateFromLogs(db, account, bucket, 5 * 60_000, now);
-  if (burn30m == null) burn30m = rateFromLogs(db, account, bucket, 30 * 60_000, now);
+  const completeLocal = accountRowToLike(account).config.completeLocalCoverage === true;
+  if (burn5m == null && completeLocal) burn5m = rateFromLogs(db, account, bucket, 5 * 60_000, now);
+  if (burn30m == null && completeLocal) burn30m = rateFromLogs(db, account, bucket, 30 * 60_000, now);
   return { burn5m: burn5m ?? 0, burn30m: burn30m ?? 0 };
 }
 
@@ -1315,7 +1319,10 @@ export interface AccountTelemetry {
   tightestBucket: BucketTelemetry | null;
   riskLevel: RiskLevel;
   telemetrySources: TelemetryMode[];
-  /** Cost of requests logged for this account in the last 24h (proxy or direct). */
+  accounting: ReturnType<typeof reconcileScope> | null;
+  accounting24h: ReturnType<typeof reconcileScope> | null;
+  sourceHealth: { status: string; observedAt: number } | null;
+  /** Proxy-log estimates only; kept for older clients. */
   spend24h: number;
 }
 
@@ -1349,6 +1356,7 @@ export interface TelemetrySnapshot {
     ollamaOffPeak: boolean;
     utcNow: string;
     demoAccounts: number;
+    accounting: { reportedUsd: number | null; provisionalUsd: number | null; unknownScopes: number; scopeCount: number };
   };
   priority: Array<{
     accountId: string;
@@ -1438,7 +1446,7 @@ export function buildTelemetry(db: Db): TelemetrySnapshot {
   const spendRows = sqlite
     .prepare(
       `SELECT account_id as accountId, COALESCE(SUM(cost_usd), 0) as spend
-       FROM request_logs WHERE created_at >= ? GROUP BY account_id`,
+       FROM request_logs WHERE demo = 0 AND created_at >= ? GROUP BY account_id`,
     )
     .all(now - 24 * 3600_000) as { accountId: string; spend: number }[];
   for (const row of spendRows) spendByAccount.set(row.accountId, Number(row.spend) || 0);
@@ -1448,6 +1456,11 @@ export function buildTelemetry(db: Db): TelemetrySnapshot {
     const secrets = decryptJson<Record<string, string>>(account.encryptedSecretsJson);
     const like = accountRowToLike(account);
     const poller = getPollerState(account.id);
+    const scope = account.demo ? null : ensureScope(sqlite, account);
+    const monthStart = Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth(), 1);
+    const accounting = scope && now > monthStart ? reconcileScope(sqlite, scope, monthStart, now) : null;
+    const accounting24h = scope ? reconcileScope(sqlite, scope, now - 86_400_000, now) : null;
+    const sync = sqlite.prepare('SELECT status, observed_at FROM telemetry_sync WHERE account_id = ? AND stream = ?').get(account.id, 'poll') as { status: string; observed_at: number } | undefined;
     const accountBuckets = buckets.filter((b) => b.accountId === account.id);
     const sparklines = sparklinesForAccount(db, account.id, now);
 
@@ -1566,6 +1579,8 @@ export function buildTelemetry(db: Db): TelemetrySnapshot {
       tightestBucket,
       riskLevel,
       telemetrySources: sources as TelemetryMode[],
+      accounting, accounting24h,
+      sourceHealth: sync ? { status: now - sync.observed_at > Math.max(900_000, account.pollIntervalSec * 3000) ? 'stale' : sync.status, observedAt: sync.observed_at } : null,
       spend24h: Number((spendByAccount.get(account.id) ?? 0).toFixed(6)),
     });
   }
@@ -1578,9 +1593,14 @@ export function buildTelemetry(db: Db): TelemetrySnapshot {
       `SELECT COUNT(*) as requests,
               COALESCE(SUM(input_tokens + output_tokens), 0) as tokens,
               COALESCE(SUM(cost_usd), 0) as spend
-       FROM request_logs WHERE created_at >= ?`,
+       FROM request_logs WHERE demo = 0 AND created_at >= ?`,
     )
     .get(now - 24 * 3600_000) as { requests: number; tokens: number; spend: number };
+
+  const uniqueScopes = new Map(accountTelemetry.filter(a => !a.demo && a.accounting).map(a => [a.accounting!.scopeId, a.accounting!.cost]));
+  const values = [...uniqueScopes.values()];
+  const reported = values.filter(v => v.reported != null);
+  const provisional = values.filter(v => v.provisional != null);
 
   return {
     serverTime: now,
@@ -1599,6 +1619,12 @@ export function buildTelemetry(db: Db): TelemetrySnapshot {
       ollamaOffPeak: isOllamaOffPeak(now),
       utcNow: new Date(now).toISOString(),
       demoAccounts: accountTelemetry.filter((a) => a.demo).length,
+      accounting: {
+        reportedUsd: reported.length ? reported.reduce((n, v) => n + v.reported!, 0) : null,
+        provisionalUsd: provisional.length ? provisional.reduce((n, v) => n + v.provisional!, 0) : null,
+        unknownScopes: values.filter(v => v.coverage === 'unknown' || v.coverage === 'partial' || v.coverage === 'local_only' || v.unknownEvents > 0).length,
+        scopeCount: values.length,
+      },
     },
     priority,
     activeAlerts,

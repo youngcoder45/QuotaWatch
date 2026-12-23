@@ -40,6 +40,8 @@ function parseTrustProxy(): boolean | string[] {
 initDb();
 const db = getDb();
 ensureDefaults(db);
+const { backfillProxyLogs } = await import('./telemetry/backfill');
+backfillProxyLogs(getSqlite());
 
 const app = Fastify({
   logger: false,

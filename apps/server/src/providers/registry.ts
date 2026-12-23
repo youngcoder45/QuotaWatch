@@ -84,7 +84,10 @@ export function adapterCatalog() {
     needsKey: adapter.needsKey,
     docsHint: adapter.docsHint,
     credentialFields: adapter.credentialFields,
-    configFields: adapter.configFields || [],
+    configFields: [
+      { key: 'billingScope', label: 'Billing scope ID (optional)', type: 'text', help: 'Use the same provider organization/project identity for credentials reporting the same usage. Set before first collection; scope is then fixed.' },
+      ...(adapter.configFields || []),
+    ],
     prebuilt: !adapter.id.startsWith('custom_') && adapter.id !== 'manual_bucket',
     defaultPollIntervalSec: adapter.defaultPollIntervalSec ?? 300,
   }));

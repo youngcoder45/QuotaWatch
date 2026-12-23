@@ -1,0 +1,33 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { initDb, closeDb, getSqlite, getDb, schema } from '../src/db';
+import { ensureDefaults } from '../src/lib/defaults';
+import { ensureScope, ingestReport } from '../src/telemetry/ingest';
+import { backfillProxyLogs } from '../src/telemetry/backfill';
+import { buildTelemetry } from '../src/engine/monitor';
+import type { ProviderAccountRow } from '../src/db/schema';
+let a: ProviderAccountRow;
+beforeEach(() => {
+  const { db } = initDb(':memory:');
+  ensureDefaults(db);
+  a = db.insert(schema.providerAccounts).values({ id: 'a', slug: 'a', adapterId: 'openai', label: 'A', configJson: '{"billingScope":"shared"}', createdAt: 1, updatedAt: 1 }).returning().get();
+  db.insert(schema.providerAccounts).values({ ...a, id: 'b', slug: 'b' }).run();
+});
+afterEach(() => { closeDb(); vi.restoreAllMocks(); });
+it('counts a shared provider report once globally while both account views show it', () => {
+  const now = Date.UTC(2026, 11, 23, 12);
+  const start = Date.UTC(2026, 11, 1);
+  ingestReport(getSqlite(), a, { stream: 'costs', metric: 'cost', unit: 'USD', startAt: start, endAt: now, value: 10, observedAt: now, complete: false, revision: '1' });
+  vi.spyOn(Date, 'now').mockReturnValue(now);
+  const snap = buildTelemetry(getDb());
+  expect(snap.summary.accounting.reportedUsd).toBe(10);
+  expect(snap.summary.accounting.scopeCount).toBe(1);
+  expect(snap.accounts.every(row => row.accounting?.cost.reported === 10)).toBe(true);
+});
+it('backfills once and preserves evidence after proxy logs are deleted', () => {
+  const now = Date.now() - 1000;
+  getSqlite().prepare("INSERT INTO request_logs (account_id, endpoint, status_code, cost_usd, created_at) VALUES ('a','/v1/chat/completions',200,2,?)").run(now);
+  expect(backfillProxyLogs(getSqlite())).toBe(1);
+  expect(backfillProxyLogs(getSqlite())).toBe(0);
+  getSqlite().prepare('DELETE FROM request_logs').run();
+  expect(getSqlite().prepare('SELECT COUNT(*) as n FROM telemetry_observations WHERE scope_id = ?').get(ensureScope(getSqlite(), a))).toEqual({ n: 1 });
+});
