@@ -18,7 +18,7 @@ export function createTelemetryClient({ url, token, directory, fetchImpl = fetch
     event.occurredAt ??= Date.now();
     if (input.headers) event.headers = Object.fromEntries(new Headers(input.headers).entries().filter(([k]) => allowedHeader.test(k)));
     const data = JSON.stringify(event);
-    if (data.length > 64 * 1024) throw new Error('Telemetry event is too large.');
+    if (Buffer.byteLength(data, 'utf8') > 64 * 1024) throw new Error('Telemetry event is too large.');
     await mkdir(directory, { recursive: true, mode: 0o700 });
     // Unique filenames permit multiple processes; stable event IDs provide server idempotency.
     const path = join(directory, randomUUID() + '.json');
@@ -60,16 +60,25 @@ export function createObservedFetch(client, fetchImpl = fetch) {
   return async (input, init) => {
     const occurredAt = Date.now();
     const attemptId = randomUUID();
+    let requestModel;
+    try { requestModel = typeof init?.body === 'string' ? JSON.parse(init.body).model : undefined; } catch { /* no body inspection beyond model */ }
+    await client.record({ eventId: attemptId + '.start', attemptId, occurredAt, model: requestModel, requests: 1, estimated: true }).catch(() => {});
+    const requestUrl = typeof input === 'string' || input instanceof URL ? new URL(input) : new URL(input.url);
+    if (requestUrl.pathname.startsWith('/proxy/')) {
+      const headers = new Headers(init?.headers || (input instanceof Request ? input.headers : undefined));
+      headers.set('x-quotawatch-attempt-id', attemptId);
+      init = { ...init, headers };
+    }
     const response = await fetchImpl(input, init);
     if (!response.body) {
-      await client.record({ attemptId, occurredAt, requests: 1, headers: response.headers }).catch(() => {});
+      await client.record({ eventId: attemptId + '.finish', attemptId, occurredAt, requests: 1, headers: response.headers }).catch(() => {});
       return response;
     }
     const streaming = response.headers.get('content-type')?.includes('text/event-stream');
     let pending = '';
     let inputTokens;
     let outputTokens;
-    let model;
+    let model = requestModel;
     let costUsd;
     const decoder = new TextDecoder();
     function consume(data) {
@@ -78,7 +87,7 @@ export function createObservedFetch(client, fetchImpl = fetch) {
       if (!usage) return;
       const incoming = usage.prompt_tokens ?? usage.input_tokens;
       const outgoing = usage.completion_tokens ?? usage.output_tokens;
-      if (Number.isFinite(incoming)) inputTokens = incoming;
+      if (Number.isFinite(incoming)) inputTokens = incoming + (usage.input_tokens != null ? Number(usage.cache_read_input_tokens || 0) + Number(usage.cache_creation_input_tokens || 0) : 0);
       if (Number.isFinite(outgoing)) outputTokens = outgoing;
       if (Number.isFinite(usage.cost)) costUsd = usage.cost;
       if (Number.isFinite(usage.cost_microdollars)) costUsd = usage.cost_microdollars / 1_000_000;
@@ -102,7 +111,7 @@ export function createObservedFetch(client, fetchImpl = fetch) {
         pending += decoder.decode();
         if (streaming) line(pending);
         else { try { consume(JSON.parse(pending)); } catch { /* non-JSON or oversized response */ } }
-        await client.record({ attemptId, occurredAt, model, requests: 1,
+        await client.record({ eventId: attemptId + '.finish', attemptId, occurredAt, model, requests: 1,
           tokens: inputTokens != null && outputTokens != null ? inputTokens + outputTokens : null,
           costUsd: costUsd ?? null, estimated: false,
           upstreamRequestId: response.headers.get('x-request-id') || response.headers.get('request-id') || undefined,

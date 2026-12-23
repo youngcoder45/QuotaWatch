@@ -51,3 +51,11 @@ it('replaces a growing current-period report instead of adding overlapping revis
   report(0, 150, 12, 150, false);
   expect(reconcileMetric(getSqlite(), scope, 'cost', 0, 200).reported).toBe(12);
 });
+
+it('joins early attempt observations to late provider IDs, including aborted attempts', () => {
+  ingestObservation(getSqlite(), account, { source: 'sdk', eventId: 'start', attemptId: 'physical-1', occurredAt: 10, requests: 1, costUsd: null });
+  ingestObservation(getSqlite(), account, { source: 'proxy', eventId: 'proxy', attemptId: 'physical-1', upstreamRequestId: 'req-late', occurredAt: 20, requests: 1, costUsd: 2 });
+  ingestObservation(getSqlite(), account, { source: 'sdk', eventId: 'end', attemptId: 'physical-1', upstreamRequestId: 'req-late', occurredAt: 10, requests: 1, costUsd: 2 });
+  expect(reconcileMetric(getSqlite(), scope, 'requests', 0, 100).total).toBe(1);
+  expect(reconcileMetric(getSqlite(), scope, 'cost', 0, 100).total).toBe(2);
+});

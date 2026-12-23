@@ -2,7 +2,7 @@ import type Database from 'better-sqlite3';
 import type { Metric, ReconciledMetric } from '../telemetry/types';
 
 interface Observation {
-  attempt_key: string; source: string; occurred_at: number; received_at: number;
+  attempt_key: string; correlation_key: string | null; source: string; occurred_at: number; received_at: number;
   requests: number | null; tokens: number | null; cost_usd: number | null; estimated: number;
 }
 interface Report {
@@ -13,14 +13,23 @@ const preference: Record<string, number> = { proxy: 0, sdk: 1, cli: 2, legacy: 3
 export function reconcileMetric(sqlite: Database.Database, scopeId: string, metric: Metric, from: number, to: number): ReconciledMetric {
   if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from < 0 || to <= from) throw new Error('Invalid reconciliation interval.');
   const field = metric === 'cost' ? 'cost_usd' : metric;
-  const rows = sqlite.prepare(`SELECT * FROM telemetry_observations WHERE scope_id = ? AND attempt_key IN
-    (SELECT attempt_key FROM telemetry_observations WHERE scope_id = ? AND occurred_at >= ? AND occurred_at < ?)
-    ORDER BY occurred_at, received_at, id`).all(scopeId, scopeId, from, to) as Observation[];
+  const rows = sqlite.prepare('SELECT * FROM telemetry_observations WHERE scope_id = ? ORDER BY occurred_at, received_at, id').all(scopeId) as Observation[];
+  // Union explicit attempt aliases with provider request IDs, including late arrival.
+  const parents = new Map<string, string>();
+  function root(key: string): string {
+    const parent = parents.get(key);
+    if (!parent || parent === key) return key;
+    const resolved = root(parent);
+    parents.set(key, resolved);
+    return resolved;
+  }
+  for (const row of rows) if (row.correlation_key) parents.set(root(row.correlation_key), root(row.attempt_key));
   const attempts = new Map<string, Observation[]>();
   for (const row of rows) {
-    const list = attempts.get(row.attempt_key) || [];
+    const key = root(row.attempt_key);
+    const list = attempts.get(key) || [];
     list.push(row);
-    attempts.set(row.attempt_key, list);
+    attempts.set(key, list);
   }
   const reports = sqlite.prepare(`SELECT * FROM provider_reports
     WHERE scope_id = ? AND metric = ? AND start_at < ? AND end_at > ?

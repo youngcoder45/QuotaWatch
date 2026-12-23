@@ -33,7 +33,7 @@ test('observes streamed usage while returning original content bytes', async () 
   const observed = createObservedFetch({ record: async event => events.push(event) }, async () => new Response(text, { headers: { 'content-type': 'text/event-stream', 'x-request-id': 'req1' } }));
   const res = await observed('https://provider.example/v1');
   assert.equal(await res.text(), text);
-  assert.equal(events[0].tokens, 14);
-  assert.equal(events[0].upstreamRequestId, 'req1');
+  assert.equal(events[1].tokens, 14);
+  assert.equal(events[1].upstreamRequestId, 'req1');
   assert(!JSON.stringify(events).includes('hello'));
 });

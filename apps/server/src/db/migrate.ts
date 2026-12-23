@@ -211,7 +211,7 @@ function migrateV2(sqlite: Database.Database): void {
   }
 }
 
-export const LATEST_SCHEMA_VERSION = 3;
+export const LATEST_SCHEMA_VERSION = 4;
 
 export function schemaVersion(sqlite: Database.Database): number {
   const row = sqlite.pragma('user_version', { simple: true }) as number;
@@ -249,6 +249,10 @@ export function migrate(sqlite: Database.Database): MigrateResult {
     if (from < 1) migrateV1(sqlite);
     if (from < 2) migrateV2(sqlite);
     if (from < 3) sqlite.exec(TELEMETRY_SQL);
+    if (from < 4) {
+      addColumnIfMissing(sqlite, 'telemetry_observations', 'correlation_key', 'TEXT');
+      sqlite.exec('CREATE INDEX IF NOT EXISTS idx_observations_correlation ON telemetry_observations(scope_id, correlation_key)');
+    }
     sqlite.pragma(`user_version = ${LATEST_SCHEMA_VERSION}`);
   });
   run();

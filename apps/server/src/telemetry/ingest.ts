@@ -34,8 +34,8 @@ export function ingestObservation(sqlite: Database.Database, account: ProviderAc
   const attempt = raw.attemptId == null ? null : identifier(raw.attemptId, 'attemptId');
   const key = upstream ? 'provider:' + upstream : attempt ? 'attempt:' + attempt : raw.source + ':' + account.id + ':' + eventId;
   const model = raw.model == null ? null : identifier(raw.model, 'model');
-  const values = [key, raw.occurredAt, model, amount(raw.requests), amount(raw.tokens), amount(raw.costUsd), raw.estimated === false ? 0 : 1];
-  const existing = sqlite.prepare('SELECT attempt_key, occurred_at, model, requests, tokens, cost_usd, estimated FROM telemetry_observations WHERE account_id = ? AND source = ? AND event_id = ?')
+  const values = [key, raw.occurredAt, model, amount(raw.requests), amount(raw.tokens), amount(raw.costUsd), raw.estimated === false ? 0 : 1, attempt ? 'attempt:' + attempt : null];
+  const existing = sqlite.prepare('SELECT attempt_key, occurred_at, model, requests, tokens, cost_usd, estimated, correlation_key FROM telemetry_observations WHERE account_id = ? AND source = ? AND event_id = ?')
     .get(account.id, raw.source, eventId) as Record<string, unknown> | undefined;
   if (existing) {
     if (JSON.stringify(Object.values(existing)) !== JSON.stringify(values)) throw new HttpError(409, 'event_conflict', 'Event ID was already used with different content.');
@@ -43,8 +43,8 @@ export function ingestObservation(sqlite: Database.Database, account: ProviderAc
   }
   const scope = ensureScope(sqlite, account);
   sqlite.prepare(`INSERT INTO telemetry_observations
-    (scope_id, account_id, source, event_id, attempt_key, occurred_at, received_at, model, requests, tokens, cost_usd, estimated)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    (scope_id, account_id, source, event_id, attempt_key, occurred_at, received_at, model, requests, tokens, cost_usd, estimated, correlation_key)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
     .run(scope, account.id, raw.source, eventId, key, raw.occurredAt, now, model, ...values.slice(3));
   return true;
 }

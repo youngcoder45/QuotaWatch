@@ -357,7 +357,7 @@ export function createProxyHandler(deps: ProxyDeps) {
 
     const outHeaders = buildUpstreamHeaders(req, account, adapter, secrets);
     const headersForSignals: HeadersLike = outHeaders;
-    const clientRequestId = (req.headers['x-quotawatch-id'] as string | undefined) || bodyJson?.client_request_id || null;
+    const clientRequestId = req.headers['x-quotawatch-attempt-id'] ? 'qw-attempt:' + String(req.headers['x-quotawatch-attempt-id']) : (req.headers['x-quotawatch-id'] as string | undefined) || bodyJson?.client_request_id || null;
     const method = req.method.toUpperCase();
     const bodyText = rawBody ? rawBody.toString('utf8') : '';
     const payloadHash = createHash('sha256')

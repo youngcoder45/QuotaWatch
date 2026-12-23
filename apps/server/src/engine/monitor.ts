@@ -1180,6 +1180,7 @@ export async function handleProxyCompletion(db: Db, payload: ProxyCompletionPayl
   if (!account.demo) {
     ingestObservation(getSqlite(), account, {
       source: 'proxy', eventId: String(insertedLog.lastInsertRowid), occurredAt: log.createdAt,
+      attemptId: log.clientRequestId?.startsWith('qw-attempt:') ? log.clientRequestId.slice(11) : undefined,
       upstreamRequestId: log.upstreamRequestId || undefined, model: log.model || undefined,
       requests: 1, tokens: log.inputTokens + log.outputTokens,
       costUsd: log.costUsd, estimated: true,
