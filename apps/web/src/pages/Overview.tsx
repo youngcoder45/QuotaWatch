@@ -1,3 +1,4 @@
+import AccountingValue from '../components/AccountingValue';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useApp } from '../lib/store';
@@ -128,7 +129,7 @@ export default function Overview() {
         <div>
           <h1 className="text-[18px] font-medium">Overview</h1>
           <div className="text-[12px] text-muted">
-            Live quota, burn-rate and spend telemetry across all connected providers
+            Provider reports, observed usage and quota estimates across your accounts
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -195,14 +196,15 @@ export default function Overview() {
           </Link>
         </div>
         <div className="card p-3">
-          <div className="panel-title">24h Requests</div>
+          <div className="panel-title">24h Proxy Requests</div>
           <div className="mono text-[20px] mt-1">{fmtCompact(summary.requests24h)}</div>
           <div className="text-[11px] text-muted mt-0.5">tokens {fmtCompact(summary.tokens24h)}</div>
         </div>
         <div className="card p-3">
-          <div className="panel-title">24h Est. Spend</div>
-          <div className="mono text-[20px] mt-1">{fmtUsd(summary.spend24h, true)}</div>
-          <div className="text-[11px] text-muted mt-0.5">logged requests (proxy or direct)</div>
+          <div className="panel-title">Month-to-date Reported Spend</div>
+          <div className="mono text-[20px] mt-1">{fmtUsd(summary.accounting?.reportedUsd, true)}</div>
+          <div className="text-[11px] text-muted mt-0.5">{summary.accounting?.provisionalUsd != null ? fmtUsd(summary.accounting.provisionalUsd, true) + ' local estimate (may overlap)' : 'Local cost unknown'}
+            <div>{summary.accounting?.unknownScopes ?? 0} scopes with incomplete coverage · UTC month</div></div>
         </div>
       </div>
 
@@ -230,7 +232,7 @@ export default function Overview() {
                   <th className="th">Used</th>
                   <th className="th">ETA to 0</th>
                   <th className="th">Reset in</th>
-                  <th className="th">24h spend</th>
+                  <th className="th">MTD spend (UTC)</th>
                   <th className="th">Risk</th>
                 </tr>
               </thead>
@@ -238,7 +240,7 @@ export default function Overview() {
                 {filtered.map((account) => {
                   const bucket = account.tightestBucket;
                   const hasData = account.buckets.some(
-                    (b) => b.limit != null || b.used != null || b.remaining != null,
+                    (b) => b.used != null || b.remaining != null,
                   );
                   const sources = account.telemetrySources.length > 0 ? account.telemetrySources : ['MANUAL'];
                   return (
@@ -254,7 +256,7 @@ export default function Overview() {
                         )}
                         {!hasData && (
                           <div className="text-[10px] text-warn">
-                            No live data — add a key or enter a manual value
+                            No observed quota — connect a supported source or enter usage
                           </div>
                         )}
                       </td>
@@ -266,6 +268,9 @@ export default function Overview() {
                           {sources.length > 2 && (
                             <span className="text-[10px] text-muted">+{sources.length - 2}</span>
                           )}
+                        </div>
+                        <div className="text-[10px] text-muted">{account.sourceHealth?.status ?? 'No direct poll'}
+                          {account.sourceHealth && ' · ' + fmtDuration((now - account.sourceHealth.observedAt) / 1000) + ' ago'}
                         </div>
                       </td>
                       <td className="td">{bucket ? bucket.label : '—'}</td>
@@ -282,7 +287,7 @@ export default function Overview() {
                       <td className="td mono">
                         {bucket ? fmtDuration(bucket.metrics.timeUntilResetSeconds) : '—'}
                       </td>
-                      <td className="td mono">{fmtUsd(account.spend24h, true)}</td>
+                      <td className="td"><AccountingValue value={account.accounting?.cost} /></td>
                       <td className="td">
                         {hasData ? (
                           <RiskBadge level={account.riskLevel} />

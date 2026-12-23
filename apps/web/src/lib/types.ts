@@ -1,3 +1,14 @@
+export interface ReconciledMetric {
+  reported: number | null;
+  provisional: number | null;
+  total: number | null;
+  coverage: 'reported' | 'partial' | 'local_only' | 'unknown';
+  unknownEvents: number;
+}
+export interface Accounting {
+  scopeId: string; from: number; to: number;
+  cost: ReconciledMetric; tokens: ReconciledMetric; requests: ReconciledMetric;
+}
 export type TelemetryMode = 'LIVE_API' | 'LIVE_HEADER' | 'PROXY_METER' | 'LOCAL_DAEMON' | 'MANUAL';
 export type RiskLevel = 'OK' | 'WATCH' | 'WARNING' | 'CRITICAL' | 'EXHAUSTED';
 
@@ -84,6 +95,9 @@ export interface AccountTelemetry {
   riskLevel: RiskLevel;
   telemetrySources: TelemetryMode[];
   spend24h: number;
+  accounting: Accounting | null;
+  accounting24h: Accounting | null;
+  sourceHealth: { status: string; observedAt: number } | null;
 }
 
 export interface PriorityItem {
@@ -154,6 +168,7 @@ export interface TelemetrySnapshot {
     ollamaOffPeak: boolean;
     utcNow: string;
     demoAccounts: number;
+    accounting: { reportedUsd: number | null; provisionalUsd: number | null; unknownScopes: number; scopeCount: number };
   };
   priority: PriorityItem[];
   activeAlerts: AlertEvent[];

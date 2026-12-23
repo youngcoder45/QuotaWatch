@@ -1,3 +1,4 @@
+import AccountingValue from '../components/AccountingValue';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useApp } from '../lib/store';
@@ -817,9 +818,16 @@ export default function ProviderDetail() {
 
         {/* Right column */}
         <div className="space-y-4">
+          <section className="card p-4">
+            <div className="text-[13px] font-medium">Unified spend · UTC month to date</div>
+            <AccountingValue value={account.accounting?.cost} />
+            <div className="text-[11px] text-muted mt-2">Provider reports include bypass traffic where supported. Local estimates may overlap partial reports.
+              Billing scope: {account.config.billingScope || 'this account only'}.
+            </div>
+          </section>
           {/* Usage stats */}
           <section className="card">
-            <div className="px-4 py-2.5 border-b border-line text-[13px] font-medium">Usage & Latency (24h)</div>
+            <div className="px-4 py-2.5 border-b border-line text-[13px] font-medium">Proxy Usage & Latency (24h)</div>
             <div className="p-4 space-y-3">
               {!stats ? (
                 <div className="text-[12px] text-muted">Loading stats…</div>
