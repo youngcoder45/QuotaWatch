@@ -339,51 +339,16 @@ export default function AddProviderModal({ open, account, onClose, onSaved }: Pr
                   <div className="text-[13px] font-medium">{selected.displayName}</div>
                   <div className="text-[11px] text-muted mt-0.5">{selected.description}</div>
                   <div className="text-[11px] text-muted mt-1.5">{selected.docsHint}</div>
+                  <div className="text-[11px] text-muted mt-1.5">{selected.telemetryModes.includes('LIVE_API')
+                    ? 'Direct reports are available with the required credentials and permissions. Reports may be delayed.'
+                    : selected.telemetryModes.includes('LOCAL_DAEMON') ? 'Use the local snapshot connector or enter values manually.'
+                    : 'No direct poller: use manual tracking, SDK/CLI telemetry, or the optional proxy.'}</div>
                 </div>
                 {!isEdit && (
                   <button className="btn btn-sm shrink-0" onClick={() => setStep('pick')}>
                     Change adapter
                   </button>
                 )}
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="label">Label</label>
-                  <input className="input" value={label} onChange={(e) => setLabel(e.target.value)} placeholder={selected.displayName} />
-                </div>
-                <div>
-                  <label className="label">Proxy slug {isEdit ? '(fixed)' : ''}</label>
-                  <input
-                    className="input mono"
-                    value={slug}
-                    onChange={(e) => setSlug(e.target.value)}
-                    disabled={isEdit}
-                    placeholder="auto from label"
-                  />
-                  <div className="text-[10px] text-muted mt-1">
-                    Proxy URL: <span className="mono">/proxy/{slug || '<slug>'}/…</span>
-                  </div>
-                </div>
-                <div>
-                  <label className="label">Base URL override (optional)</label>
-                  <input
-                    className="input mono"
-                    value={baseUrl}
-                    onChange={(e) => setBaseUrl(e.target.value)}
-                    placeholder={selected.defaultBaseUrl || '(manual / no base URL)'}
-                  />
-                </div>
-                <div>
-                  <label className="label">Poll interval (seconds)</label>
-                  <input
-                    className="input mono"
-                    type="number"
-                    min={30}
-                    value={pollIntervalSec}
-                    onChange={(e) => setPollIntervalSec(e.target.value)}
-                  />
-                </div>
               </div>
 
               {/* Adapter credential + config fields */}
@@ -466,6 +431,49 @@ export default function AddProviderModal({ open, account, onClose, onSaved }: Pr
                   </div>
                 </div>
               )}
+
+              <details className="border border-line p-3">
+                <summary className="cursor-pointer text-[12px]">Identity and optional proxy settings</summary>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="label">Label</label>
+                  <input className="input" value={label} onChange={(e) => setLabel(e.target.value)} placeholder={selected.displayName} />
+                </div>
+                <div>
+                  <label className="label">Proxy slug {isEdit ? '(fixed)' : ''}</label>
+                  <input
+                    className="input mono"
+                    value={slug}
+                    onChange={(e) => setSlug(e.target.value)}
+                    disabled={isEdit}
+                    placeholder="auto from label"
+                  />
+                  <div className="text-[10px] text-muted mt-1">
+                    Proxy URL: <span className="mono">/proxy/{slug || '<slug>'}/…</span>
+                  </div>
+                </div>
+                <div>
+                  <label className="label">Base URL override (optional)</label>
+                  <input
+                    className="input mono"
+                    value={baseUrl}
+                    onChange={(e) => setBaseUrl(e.target.value)}
+                    placeholder={selected.defaultBaseUrl || '(manual / no base URL)'}
+                  />
+                </div>
+                <div>
+                  <label className="label">Poll interval (seconds)</label>
+                  <input
+                    className="input mono"
+                    type="number"
+                    min={30}
+                    value={pollIntervalSec}
+                    onChange={(e) => setPollIntervalSec(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              </details>
 
               {selected.configFields.length > 0 && (
                 <div>

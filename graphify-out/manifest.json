@@ -306,9 +306,9 @@
     "semantic_hash": "d103aa259f95135720863878f81f8290"
   },
   "apps/server/src/routes/accounts.ts": {
-    "mtime": 1798050491.9839091,
-    "seen": 1798050497.0997398,
-    "ast_hash": "46d4a439323bb5fa84abede8c3da5c87",
+    "mtime": 1798050566.6939595,
+    "seen": 1798050569.891902,
+    "ast_hash": "da2e57de77a9b347d7510f509e1d117f",
     "semantic_hash": ""
   },
   "apps/server/src/routes/alerts.ts": {
@@ -414,10 +414,10 @@
     "semantic_hash": "8c328aa9e08a45cec12f40b8c82d6ad2"
   },
   "apps/web/src/components/AddProviderModal.tsx": {
-    "mtime": 1797937522.363802,
-    "seen": 1797958726.566808,
-    "ast_hash": "0ceeeb5cb23fda7ca06013705a673361",
-    "semantic_hash": "0ceeeb5cb23fda7ca06013705a673361"
+    "mtime": 1798050560.8662534,
+    "seen": 1798050569.8919532,
+    "ast_hash": "289bfa299f50bbce86dc6842371c0cc7",
+    "semantic_hash": ""
   },
   "apps/web/src/components/BurnRateSparkline.tsx": {
     "mtime": 1797936880.5370378,
@@ -523,9 +523,9 @@
     "semantic_hash": ""
   },
   "apps/web/src/pages/ProviderDetail.tsx": {
-    "mtime": 1798049892.802311,
-    "seen": 1798049895.2997694,
-    "ast_hash": "64282edc49516dc6f459ecb5884430b2",
+    "mtime": 1798050560.8643155,
+    "seen": 1798050569.8919754,
+    "ast_hash": "e7f858fe3bfd746b9d7bb524f6d179fe",
     "semantic_hash": ""
   },
   "apps/web/src/pages/Providers.tsx": {
@@ -958,6 +958,12 @@
     "mtime": 1798050364.9348326,
     "seen": 1798050385.7795184,
     "ast_hash": "7a63441f49ae2b9144e07136dd1be1d9",
+    "semantic_hash": ""
+  },
+  "apps/web/src/components/BillingScopeSetup.tsx": {
+    "mtime": 1798050560.8412533,
+    "seen": 1798050569.8919547,
+    "ast_hash": "ca5f877c74b1d7ed14e1c615781301ef",
     "semantic_hash": ""
   },
   "package-lock.json": {

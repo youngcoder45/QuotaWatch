@@ -357,7 +357,7 @@ export function registerAccountRoutes(app: FastifyInstance, db: Db): void {
     }
     if ((nextConfig.billingScope || '') !== (existingConfig.billingScope || '')) {
       const linked = getSqlite().prepare('SELECT scope_id FROM account_scopes WHERE account_id = ?').get(row.id);
-      if (linked) return reply.code(409).send({ error: 'scope_locked', message: 'Use POST /api/accounts/:id/billing-scope to change an initialized billing identity and merge its history.' });
+      if (linked) return reply.code(409).send({ error: 'scope_locked', message: 'Change the billing identity in the provider unified spend section to merge its history.' });
     }
     let nextSecrets = decryptJson<Record<string, string>>(row.encryptedSecretsJson);
     let secretsChanged = false;

@@ -1,3 +1,4 @@
+import BillingScopeSetup from '../components/BillingScopeSetup';
 import AccountingValue from '../components/AccountingValue';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -821,6 +822,7 @@ export default function ProviderDetail() {
           <section className="card p-4">
             <div className="text-[13px] font-medium">Unified spend · UTC month to date</div>
             <AccountingValue value={account.accounting?.cost} />
+            <BillingScopeSetup accountId={account.id} current={String(account.config.billingScope || '')} onSaved={refreshAllData} />
             <div className="text-[11px] text-muted mt-2">Provider reports include bypass traffic where supported. Local estimates may overlap partial reports.
               Billing scope: {account.config.billingScope || 'this account only'}.
             </div>
