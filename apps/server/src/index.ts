@@ -17,6 +17,7 @@ loadEnv();
 const { initDb, getDb, getSqlite, closeDb, schema } = await import('./db');
 const { ensureDefaults } = await import('./lib/defaults');
 const { registerAuthRoutes } = await import('./routes/auth');
+const { registerIngestRoutes } = await import('./routes/ingest');
 const { registerAccountRoutes } = await import('./routes/accounts');
 const { registerAlertRoutes } = await import('./routes/alerts');
 const { registerLogRoutes } = await import('./routes/logs');
@@ -70,6 +71,7 @@ app.get('/api/health', async (_req, reply) => {
 // Auth, CRUD, alerts, logs, settings, SSE.
 registerAuthRoutes(app, db);
 registerAccountRoutes(app, db);
+registerIngestRoutes(app, db);
 registerAlertRoutes(app, db);
 registerLogRoutes(app, db);
 registerSettingsRoutes(app, db);
