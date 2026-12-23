@@ -9,12 +9,14 @@ export async function safeFetch(rawUrl: string, init: RequestInit = {}): Promise
   const url = await assertSafeOutboundUrl(rawUrl);
   if (url.username || url.password) throw new Error('URL credentials are not allowed.');
   const headers = Object.fromEntries(new Headers(init.headers).entries());
+  headers['accept-encoding'] = 'identity';
   return new Promise((resolve, reject) => {
     const req = (url.protocol === 'https:' ? httpsRequest : httpRequest)(url, {
       method: init.method || 'GET', headers, signal: init.signal || undefined,
       lookup(hostname, options, callback) {
         lookup(hostname, { ...options, all: true }, (error, addresses) => {
           if (error) return callback(error, []);
+          if (!addresses.length) return callback(new Error('No connection addresses.'), []);
           if (!allowPrivateOutbound() && addresses.some(a => isPrivateAddress(a.address))) {
             return callback(new Error('Connection destination is private.'), []);
           }

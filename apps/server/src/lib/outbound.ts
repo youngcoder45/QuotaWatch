@@ -28,12 +28,20 @@ function privateIpv4(ip: string): boolean {
 }
 
 function privateIpv6(ip: string): boolean {
-  const lower = ip.toLowerCase();
+  let lower: string;
+  try { lower = new URL('http://[' + ip + ']/').hostname.slice(1, -1).toLowerCase(); }
+  catch { return true; }
   if (lower === '::' || lower === '::1') return true;
-  if (lower.startsWith('fe80') || lower.startsWith('fc') || lower.startsWith('fd') || lower.startsWith('ff')) return true;
+  if (/^fe[89abcdef]/.test(lower) || lower.startsWith('fc') || lower.startsWith('fd') || lower.startsWith('ff')) return true;
   // IPv4-mapped IPv6, e.g. ::ffff:127.0.0.1
   const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(lower);
   if (mapped) return privateIpv4(mapped[1]);
+  const hexMapped = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(lower);
+  if (hexMapped) {
+    const high = parseInt(hexMapped[1], 16), low = parseInt(hexMapped[2], 16);
+    return privateIpv4([high >> 8, high & 255, low >> 8, low & 255].join('.'));
+  }
+  if (lower.startsWith('::')) return true; // deprecated compatible and reserved space
   return false;
 }
 
