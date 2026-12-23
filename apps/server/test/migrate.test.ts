@@ -86,3 +86,17 @@ describe('database migrations', () => {
     sqlite.close();
   });
 });
+
+it('enforces telemetry identity and preserves accounting evidence outside log retention', () => {
+  const sqlite = new Database(':memory:');
+  migrate(sqlite);
+  sqlite.prepare('INSERT INTO billing_scopes VALUES (?, ?, ?, ?)').run('s', 'openai', 'org', 1);
+  expect(() => sqlite.prepare('INSERT INTO billing_scopes VALUES (?, ?, ?, ?)').run('t', 'openai', 'org', 1)).toThrow();
+  expect(() => sqlite.prepare('INSERT INTO account_scopes VALUES (?, ?)').run('missing', 's')).toThrow();
+  for (const table of ['telemetry_observations', 'provider_reports', 'collector_tokens', 'telemetry_sync']) {
+    expect(sqlite.prepare("SELECT name FROM sqlite_master WHERE name = ?").get(table)).toBeTruthy();
+  }
+  migrate(sqlite);
+  expect(sqlite.prepare('SELECT COUNT(*) as n FROM billing_scopes').get()).toEqual({ n: 1 });
+  sqlite.close();
+});

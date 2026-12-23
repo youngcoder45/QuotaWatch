@@ -1,4 +1,5 @@
 import type Database from 'better-sqlite3';
+import { TELEMETRY_SQL } from './telemetrySchema';
 import { createBackup } from '../lib/backups';
 import { decryptJson, encryptJson } from '../crypto/vault';
 
@@ -210,7 +211,7 @@ function migrateV2(sqlite: Database.Database): void {
   }
 }
 
-export const LATEST_SCHEMA_VERSION = 2;
+export const LATEST_SCHEMA_VERSION = 3;
 
 export function schemaVersion(sqlite: Database.Database): number {
   const row = sqlite.pragma('user_version', { simple: true }) as number;
@@ -247,6 +248,7 @@ export function migrate(sqlite: Database.Database): MigrateResult {
   const run = sqlite.transaction(() => {
     if (from < 1) migrateV1(sqlite);
     if (from < 2) migrateV2(sqlite);
+    if (from < 3) sqlite.exec(TELEMETRY_SQL);
     sqlite.pragma(`user_version = ${LATEST_SCHEMA_VERSION}`);
   });
   run();

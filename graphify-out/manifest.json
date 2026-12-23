@@ -30,9 +30,9 @@
     "semantic_hash": "ce006616c5ec7e927c8dc9a190132dd5"
   },
   "apps/server/src/db/migrate.ts": {
-    "mtime": 1797961708.9425719,
-    "seen": 1797962035.2291818,
-    "ast_hash": "9d48b36d5ea37ea5a3ee6d3863aa616b",
+    "mtime": 1798049328.6950042,
+    "seen": 1798049332.3090143,
+    "ast_hash": "5b0707c28e99eba3fd0a56475c6e14a8",
     "semantic_hash": ""
   },
   "apps/server/src/db/schema.ts": {
@@ -829,9 +829,9 @@
     "semantic_hash": ""
   },
   "apps/server/test/migrate.test.ts": {
-    "mtime": 1797961592.653788,
-    "seen": 1797962035.2292395,
-    "ast_hash": "cb27ef573bb9bc80564ed3945865d99b",
+    "mtime": 1798049328.6990092,
+    "seen": 1798049332.3091023,
+    "ast_hash": "25b50742ac84bf872af625071784ded9",
     "semantic_hash": ""
   },
   "apps/server/test/outbound.test.ts": {
@@ -856,6 +856,18 @@
     "mtime": 1798049269.9265597,
     "seen": 1798049272.9056718,
     "ast_hash": "4f764823f74a191b53ed3621b3446ce6",
+    "semantic_hash": ""
+  },
+  "apps/server/src/db/telemetrySchema.ts": {
+    "mtime": 1798049328.682009,
+    "seen": 1798049332.3090184,
+    "ast_hash": "86e947a8e31378b93d02274f2566334f",
+    "semantic_hash": ""
+  },
+  "apps/server/src/telemetry/types.ts": {
+    "mtime": 1798049328.6980093,
+    "seen": 1798049332.3090796,
+    "ast_hash": "062868d5a071d880413d29c4cc6c1fe1",
     "semantic_hash": ""
   },
   "package-lock.json": {
