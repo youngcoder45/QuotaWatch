@@ -163,7 +163,7 @@ function accountLike(account: ProviderAccountRow) {
   };
 }
 
-function buildUpstreamHeaders(
+export function buildUpstreamHeaders(
   req: FastifyRequest,
   account: ProviderAccountRow,
   adapter: ProviderAdapter,
@@ -174,7 +174,7 @@ function buildUpstreamHeaders(
   for (const [key, value] of Object.entries(clientHeaders)) {
     if (value == null) continue;
     const lower = key.toLowerCase();
-    if (HOP_BY_HOP.has(lower)) continue;
+    if (HOP_BY_HOP.has(lower) || lower.startsWith('x-quotawatch-')) continue;
     if (lower === 'authorization' || lower === 'x-api-key' || lower === 'x-goog-api-key') continue;
     out[key] = Array.isArray(value) ? value.join(', ') : String(value);
   }
@@ -538,7 +538,7 @@ export function createProxyHandler(deps: ProxyDeps) {
         costMicroOverride = fin.costMicrodollars;
         parsedSignals = safeParseHeaders(adapter, upstreamRes.headers, model, statusCode, null, accountLike(account));
         if (streamError) {
-          classified = { ...(classified || adapter.classifyError(statusCode, null, upstreamRes.headers)), class: 'upstream_stream', message: `Upstream stream error: ${streamError}` };
+          classified = { ...(classified || adapter.classifyError(statusCode, null, upstreamRes.headers)), class: 'upstream', code: 'upstream_stream', message: `Upstream stream error: ${streamError}` };
         }
       } else {
         // Non-streaming response: collect, parse usage, then send the exact bytes.

@@ -137,7 +137,6 @@ async function syncOnce(opts) {
   }
   const payload = buildPayload(snapshot);
   if (opts.slug) payload.slug = opts.slug;
-  if (opts.token) payload.token = opts.token;
 
   console.log(`[antigravity-sync] snapshot: ${snapshot.file}`);
   console.log(`[antigravity-sync] payload: ${JSON.stringify(payload)}`);
@@ -149,7 +148,7 @@ async function syncOnce(opts) {
   try {
     const res = await fetch(endpoint, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', ...(opts.token ? { 'x-quotawatch-token': opts.token } : {}) },
       body: JSON.stringify(payload),
     });
     const text = await res.text();

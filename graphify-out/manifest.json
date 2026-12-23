@@ -294,9 +294,9 @@
     "semantic_hash": "8ca1a449627da940ffd451131c179242"
   },
   "apps/server/src/proxy/handler.ts": {
-    "mtime": 1797962581.8209581,
-    "seen": 1797962802.1280363,
-    "ast_hash": "748b1eaa102f4cf6c1e7ab4423ca8fc1",
+    "mtime": 1798049204.848078,
+    "seen": 1798049207.606736,
+    "ast_hash": "434b29b79341a28b24c77e98b53336e3",
     "semantic_hash": ""
   },
   "apps/server/src/proxy/sse.ts": {
@@ -577,10 +577,10 @@
     "semantic_hash": ""
   },
   "scripts/antigravity-sync.mjs": {
-    "mtime": 1797937582.6432493,
-    "seen": 1797958726.569407,
-    "ast_hash": "7a1cf430f37cc57b18fa903983bbfe84",
-    "semantic_hash": "7a1cf430f37cc57b18fa903983bbfe84"
+    "mtime": 1798049204.8484652,
+    "seen": 1798049207.6068356,
+    "ast_hash": "fccee7cf17775082db361be781c48c5d",
+    "semantic_hash": ""
   },
   ".github/PULL_REQUEST_TEMPLATE.md": {
     "mtime": 1797960305.510981,
@@ -601,8 +601,8 @@
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1797961153.368103,
-    "seen": 1797961160.7122064,
+    "mtime": 1797963853.9344795,
+    "seen": 1798049207.6068454,
     "ast_hash": "3af11cd7c0c5a795868718bc84f5cd8b",
     "semantic_hash": ""
   },
@@ -787,8 +787,8 @@
     "semantic_hash": ""
   },
   "CONTRIBUTING.md": {
-    "mtime": 1797960382.7725348,
-    "seen": 1797960470.0877786,
+    "mtime": 1797963849.1604424,
+    "seen": 1798049207.606844,
     "ast_hash": "c85ab59c251c0a4bf6ccdbc17f129f3d",
     "semantic_hash": ""
   },
@@ -838,6 +838,12 @@
     "mtime": 1797961592.648788,
     "seen": 1797962035.2292404,
     "ast_hash": "be5291955dae5dfb6908821a8ac2495b",
+    "semantic_hash": ""
+  },
+  "apps/server/test/proxy.test.ts": {
+    "mtime": 1798049204.89305,
+    "seen": 1798049207.6067843,
+    "ast_hash": "845f556cafa5928ffb89639d2ca65e73",
     "semantic_hash": ""
   },
   "package-lock.json": {
