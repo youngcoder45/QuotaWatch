@@ -810,6 +810,7 @@ export function registerAccountRoutes(app: FastifyInstance, db: Db): void {
       return reply.code(404).send({ error: 'no_account', message: 'No Antigravity account with an enabled local connector.' });
     }
     const config = parseJson<Record<string, any>>(account.configJson, {});
+    if (!account.isEnabled) return reply.code(403).send({ error: 'disabled', message: 'Account is disabled.' });
     if (config.localConnectorEnabled !== true) {
       return reply.code(403).send({ error: 'connector_disabled', message: 'Local connector is disabled for this account.' });
     }
@@ -871,9 +872,9 @@ export function registerAccountRoutes(app: FastifyInstance, db: Db): void {
         applyPercent(bucket, partner.weeklyPercent);
       } else if (bucket.bucketKind === 'USD_BALANCE' && body.overageUsd != null) {
         const value = asNumber(body.overageUsd, NaN);
-        if (Number.isFinite(value)) {
+        if (Number.isFinite(value) && !bucket.manualOverride && bucket.updatedAt < capturedAt) {
           db.update(schema.quotaBuckets)
-            .set({ usedValue: Math.max(0, value), updatedAt: now })
+            .set({ usedValue: Math.max(0, value), updatedAt: capturedAt })
             .where(eq(schema.quotaBuckets.id, bucket.id))
             .run();
           updated += 1;

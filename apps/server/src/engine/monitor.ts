@@ -284,6 +284,10 @@ function computeResetForSnapshot(
 
 /** Upsert one normalized snapshot into quota_buckets. Returns the bucket id. */
 export function applySnapshot(db: Db, account: ProviderAccountRow, snap: NormalizedSnapshot, now = Date.now()): string {
+  for (const value of [snap.limit, snap.used, snap.remaining]) {
+    if (value != null && (!Number.isFinite(value) || value < 0)) throw new Error('Invalid quota observation.');
+  }
+  if (!Number.isSafeInteger(now) || now < 0) throw new Error('Invalid quota observation time.');
   const rows = db.select().from(schema.quotaBuckets).where(eq(schema.quotaBuckets.accountId, account.id)).all();
   let existing: QuotaBucketRow | undefined;
   if (snap.bucketId) existing = rows.find((r) => r.id === snap.bucketId);
@@ -634,6 +638,15 @@ export interface BucketMetricsEx extends BucketMetrics {
   active429Spike: boolean;
 }
 
+export function isBucketStale(account: ProviderAccountRow, bucket: QuotaBucketRow, now: number): boolean {
+  if (account.demo || bucket.manualOverride || bucket.telemetrySource === 'MANUAL' || bucket.telemetrySource === 'PROXY_METER') return false;
+  if (bucket.telemetrySource === 'LIVE_HEADER') {
+    const duration = windowMs(bucket.windowKind as WindowKind);
+    return (bucket.resetAt != null && bucket.resetAt <= now) || now - bucket.updatedAt > (duration ?? 900_000);
+  }
+  return now - bucket.updatedAt > Math.max(900_000, account.pollIntervalSec * 3000);
+}
+
 export function computeMetricsForBucket(
   db: Db,
   account: ProviderAccountRow,
@@ -648,7 +661,9 @@ export function computeMetricsForBucket(
     used = concurrency.getForPattern(account.id, bucket.modelPattern);
     remaining = limit != null ? Math.max(0, limit - used) : null;
   }
-  const rates = ratesForBucket(db, account, bucket, now);
+  const stale = isBucketStale(account, bucket, now);
+  if (stale) { used = null; remaining = null; }
+  const rates = stale ? { burn5m: 0, burn30m: 0 } : ratesForBucket(db, account, bucket, now);
   const err = errors429ForBucket(db, account, bucket, now);
   const tokenLike = ['REQUESTS', 'RPM', 'RPD', 'RPH', 'TOKENS', 'TPM', 'TPD'].includes(bucket.bucketKind);
   const spike = tokenLike && (is429Spike({ total: err.total, errors429: err.errors429, sinceMs: 300_000 }, 3, 0.1, 5) || err.errors429 >= 3);
@@ -665,7 +680,7 @@ export function computeMetricsForBucket(
     now,
     burnRatePerMin: burn,
     active429Spike: spike,
-    depleted,
+    depleted: !stale && depleted,
   });
   return { ...metrics, burnRate5m: rates.burn5m, burnRate30m: rates.burn30m, active429Spike: spike };
 }
@@ -1284,6 +1299,7 @@ export interface BucketTelemetry {
   metrics: BucketMetricsEx;
   sparkline: number[];
   isPlaceholder: boolean;
+  isStale: boolean;
 }
 
 export interface AccountTelemetry {
@@ -1476,8 +1492,8 @@ export function buildTelemetry(db: Db): TelemetrySnapshot {
         bucketKind: bucket.bucketKind,
         windowKind: bucket.windowKind,
         limit: bucket.limitValue,
-        used: bucket.usedValue,
-        remaining: bucket.remainingValue,
+        used: isBucketStale(account, bucket, now) ? null : bucket.usedValue,
+        remaining: isBucketStale(account, bucket, now) ? null : bucket.remainingValue,
         resetAt: bucket.resetAt,
         resetRule: bucketResetRule(bucket),
         unit: bucket.unit,
@@ -1488,6 +1504,7 @@ export function buildTelemetry(db: Db): TelemetrySnapshot {
         updatedAt: bucket.updatedAt,
         metrics,
         sparkline: sparklines.get(bucket.id) ?? [],
+        isStale: isBucketStale(account, bucket, now),
         isPlaceholder: meta.placeholder === true && bucket.limitValue == null && bucket.usedValue == null,
       };
     });

@@ -275,7 +275,7 @@ export default function Overview() {
                           {account.sourceHealth && ' · ' + fmtDuration((now - account.sourceHealth.observedAt) / 1000) + ' ago'}
                         </div>
                       </td>
-                      <td className="td">{bucket ? bucket.label : '—'}</td>
+                      <td className="td">{bucket ? bucket.label + (bucket.isStale ? ' (stale)' : '') : '—'}</td>
                       <td className="td mono">
                         {bucket?.metrics.percentUsed != null
                           ? `${bucket.metrics.percentUsed.toFixed(1)}%`

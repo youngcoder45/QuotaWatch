@@ -56,6 +56,7 @@ export interface BucketTelemetry {
   metrics: BucketMetrics;
   sparkline: number[];
   isPlaceholder: boolean;
+  isStale: boolean;
 }
 
 export interface PollerInfo {
