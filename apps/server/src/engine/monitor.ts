@@ -600,6 +600,7 @@ function ratesForBucket(db: Db, account: ProviderAccountRow, bucket: QuotaBucket
   const useRemaining = bucket.limitValue == null;
   const fromSnaps = (window: number): number | null => {
     if (bucket.telemetrySource === 'LIVE_HEADER' && bucket.windowKind.startsWith('rolling_')) return null;
+    if (bucket.telemetrySource === 'PROXY_METER' && accountRowToLike(account).config.completeLocalCoverage !== true) return null;
     const floor = burnWindowFloor(bucket, now, window);
     const pts = snaps.filter((s) => s.ts >= floor);
     if (pts.length < 2) return null;

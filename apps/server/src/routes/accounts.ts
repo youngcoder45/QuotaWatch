@@ -424,12 +424,16 @@ export function registerAccountRoutes(app: FastifyInstance, db: Db): void {
     const row = db.select().from(schema.providerAccounts).where(eq(schema.providerAccounts.id, id)).get();
     if (!row) return reply.code(404).send({ error: 'not_found', message: 'Provider not found.' });
     const sqlite = getSqlite();
+    sqlite.transaction(() => {
     sqlite.prepare('DELETE FROM usage_snapshots WHERE account_id = ?').run(id);
     sqlite.prepare('DELETE FROM request_logs WHERE account_id = ?').run(id);
     sqlite.prepare('DELETE FROM alert_events WHERE account_id = ?').run(id);
     sqlite.prepare('DELETE FROM alert_rules WHERE account_id = ?').run(id);
     sqlite.prepare('DELETE FROM quota_buckets WHERE account_id = ?').run(id);
     sqlite.prepare('DELETE FROM provider_accounts WHERE id = ?').run(id);
+    sqlite.prepare('DELETE FROM provider_reports WHERE scope_id NOT IN (SELECT scope_id FROM account_scopes)').run();
+    sqlite.prepare('DELETE FROM billing_scopes WHERE id NOT IN (SELECT scope_id FROM account_scopes)').run();
+    })();
     forgetAccount(id);
     notifyTelemetryDirty();
     return { ok: true };

@@ -85,6 +85,7 @@ export function adapterCatalog() {
     docsHint: adapter.docsHint,
     credentialFields: [...adapter.credentialFields, { key: 'proxyAccessToken', label: 'Optional proxy access token (separate from provider key)', type: 'password' }],
     configFields: [
+      { key: 'completeLocalCoverage', label: 'All traffic in this quota scope is captured locally', type: 'boolean', default: false, help: 'Enables local burn-rate forecasts. Leave off when requests may bypass collectors and the proxy.' },
       { key: 'manualOnly', label: 'Manual tracking (no provider credentials required)', type: 'boolean', default: false },
       { key: 'proxyAllowedPaths', label: 'Optional proxy path prefixes JSON', type: 'json', help: 'Inference paths only by default. Explicitly list custom gateway prefixes if needed.' },
       { key: 'proxyMeter', label: 'Enable local traffic metering (proxy/SDK)', type: 'boolean', default: false },

@@ -304,6 +304,8 @@ function importConfig(
     sqlite.prepare('DELETE FROM alert_rules').run();
     sqlite.prepare('DELETE FROM quota_buckets').run();
     sqlite.prepare('DELETE FROM provider_accounts').run();
+    sqlite.prepare('DELETE FROM provider_reports').run();
+    sqlite.prepare('DELETE FROM billing_scopes').run();
 
     for (const acc of plannedAccounts) {
       const id = randomUUID();
