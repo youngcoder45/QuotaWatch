@@ -1,3 +1,4 @@
+import type { ProviderReport } from '../telemetry/types';
 export type TelemetryMode = 'LIVE_API' | 'LIVE_HEADER' | 'PROXY_METER' | 'LOCAL_DAEMON' | 'MANUAL';
 
 export type ProviderCategory = 'api' | 'gateway' | 'coding_plan' | 'cloud_subscription' | 'manual';
@@ -66,6 +67,7 @@ export interface ParsedLimitSignal {
 }
 
 export interface NormalizedSnapshot {
+  reports?: ProviderReport[];
   bucketId?: string;
   modelPattern: string;
   bucketKind: BucketKind;

@@ -1,3 +1,4 @@
+import { ingestObservation } from '../telemetry/ingest';
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import type { Db } from '../db';
@@ -300,6 +301,7 @@ export function applySnapshot(db: Db, account: ProviderAccountRow, snap: Normali
     );
   }
 
+  if (existing && existing.updatedAt > now) return existing.id;
   const meta = existing ? rawMetaOf(existing) : {};
   // A concrete per-model header bucket replaces the empty placeholder template.
   if (existing && meta.placeholder === true && snap.modelPattern !== '*' && snap.telemetrySource === 'LIVE_HEADER') {
@@ -320,7 +322,7 @@ export function applySnapshot(db: Db, account: ProviderAccountRow, snap: Normali
   const limit = snap.limit ?? existing?.limitValue ?? null;
   let used = snap.used;
   if (used == null && snap.remaining != null && limit != null) used = Math.max(0, limit - snap.remaining);
-  if (used == null && existing) used = existing.usedValue;
+  if (used == null && existing && (existing.resetAt == null || existing.resetAt > now) && !snap.status) used = existing.usedValue;
   let remaining = snap.remaining;
   if (remaining == null && limit != null && used != null) remaining = Math.max(0, limit - used);
   const resetAt = computeResetForSnapshot(snap, rule, now);
@@ -1129,7 +1131,7 @@ function formatNumber(value: number | null | undefined): string {
 export async function handleProxyCompletion(db: Db, payload: ProxyCompletionPayload): Promise<void> {
   const { account, log, signals, classified } = payload;
   const now = log.createdAt;
-  getSqlite()
+  const insertedLog = getSqlite()
     .prepare(
       `INSERT INTO request_logs (account_id, client_request_id, model, endpoint, is_stream, status_code, error_class,
         error_code, error_message, retry_after_sec, is_retry, is_estimated, is_aborted, input_tokens, output_tokens,
@@ -1170,6 +1172,15 @@ export async function handleProxyCompletion(db: Db, payload: ProxyCompletionPayl
       demo: log.demo ? 1 : 0,
       createdAt: log.createdAt,
     });
+
+  if (!account.demo) {
+    ingestObservation(getSqlite(), account, {
+      source: 'proxy', eventId: String(insertedLog.lastInsertRowid), occurredAt: log.createdAt,
+      upstreamRequestId: log.upstreamRequestId || undefined, model: log.model || undefined,
+      requests: 1, tokens: log.inputTokens + log.outputTokens,
+      costUsd: log.costUsd, estimated: true,
+    });
+  }
 
   for (const signal of signals) {
     try {

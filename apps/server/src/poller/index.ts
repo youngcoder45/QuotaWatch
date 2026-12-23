@@ -1,6 +1,7 @@
+import { ingestReport } from '../telemetry/ingest';
 import { eq } from 'drizzle-orm';
 import type { Db } from '../db';
-import { getDb, schema } from '../db';
+import { getDb, getSqlite, schema } from '../db';
 import { getAdapter } from '../providers/registry';
 import { decryptJson } from '../crypto/vault';
 import {
@@ -66,15 +67,26 @@ export async function pollAccount(
   try {
     const secrets = decryptJson<Record<string, string>>(account.encryptedSecretsJson);
     const snapshots = await adapter.poll(accountRowToLike(account), secrets, { now });
-    let applied = 0;
-    for (const snap of snapshots) {
-      try {
-        applySnapshot(db, account, snap, now);
-        applied += 1;
-      } catch {
-        /* ignore a single malformed snapshot */
-      }
+    if (!snapshots.length) {
+      getSqlite().prepare('INSERT OR REPLACE INTO telemetry_sync VALUES (?, ?, NULL, ?, ?)')
+        .run(account.id, 'poll', adapter.telemetryModes.includes('LIVE_API') ? 'missing_credentials_or_no_data' : 'unsupported', now);
+      state.lastPollAt = now;
+      state.nextPollAt = now + jitter((account.pollIntervalSec || 300) * 1000);
+      state.lastError = 'No direct observations available.';
+      notifyTelemetryDirty();
+      return { ok: false, snapshots: 0, error: state.lastError };
     }
+    let applied = 0;
+    getSqlite().transaction(() => {
+      for (const snap of snapshots) {
+        if (snap.status && /ERROR/.test(snap.status)) throw new Error(snap.status);
+        applySnapshot(db, account, snap, now);
+        for (const report of snap.reports || []) ingestReport(getSqlite(), account, report);
+        applied++;
+      }
+      getSqlite().prepare('INSERT OR REPLACE INTO telemetry_sync VALUES (?, ?, ?, ?, ?)')
+        .run(account.id, 'poll', JSON.stringify({ through: now }), snapshots.some(s => s.reports?.some(r => !r.complete)) ? 'partial' : 'healthy', now);
+    })();
     refreshProxyBuckets(db, [account.id], now);
     state.lastPollAt = now;
     state.lastSuccessAt = now;
@@ -91,7 +103,10 @@ export async function pollAccount(
     notifyTelemetryDirty();
     return { ok: true, snapshots: applied };
   } catch (error: any) {
-    const message = String(error?.message || error);
+    const rawMessage = String(error?.message || error);
+    const statusHint = parseStatusFromError(rawMessage);
+    const message = statusHint ? 'Provider poll failed (HTTP ' + statusHint + ').' : 'Provider poll failed; check credentials, permissions and report format.';
+    getSqlite().prepare('INSERT OR REPLACE INTO telemetry_sync VALUES (?, ?, NULL, ?, ?)').run(account.id, 'poll', 'error', now);
     const status = parseStatusFromError(message);
     state.lastPollAt = now;
     state.lastError = message.slice(0, 500);
@@ -100,7 +115,7 @@ export async function pollAccount(
     const baseMs = (account.pollIntervalSec || 300) * 1000;
     state.nextPollAt = now + jitter(Math.min(1_800_000, baseMs * 2 ** Math.min(state.failures, 5)));
     try {
-      if (looksLikeAuthError(message, status)) {
+      if (looksLikeAuthError(rawMessage, statusHint)) {
         await reportPollerProblem(db, account, 'auth_error', `Balance/usage poll failed with ${message}`, now);
       }
       if (state.stale) {
@@ -152,7 +167,7 @@ async function tick(): Promise<void> {
       state.nextPollAt = now + jitter(1500);
       continue;
     }
-    if (state.nextPollAt <= now && !inProgress.has(account.id)) {
+    if (state.nextPollAt <= now && !inProgress.has(account.id) && inProgress.size < 4) {
       void pollAccount(account.id, { db });
     }
   }
