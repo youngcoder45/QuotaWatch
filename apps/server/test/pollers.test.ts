@@ -158,7 +158,7 @@ describe('OpenAI admin poll (fixtures)', () => {
       jsonResponse({ error: { message: 'Incorrect API key provided' } }, 401);
     await expect(
       openai.poll(account({ adapter_id: 'openai' }), { adminKey: 'sk-admin-bad' }, { fetchImpl: authFetch, now: NOW }),
-    ).rejects.toThrow(/OpenAI admin API 401/);
+    ).rejects.toThrow(/report streams failed/);
   });
 });
 
@@ -357,7 +357,7 @@ describe('Z.ai monitor poll (fixtures)', () => {
 
 it('rejects OpenAI truncated pagination and records scoped interval reports', async () => {
   const looping: typeof fetch = async () => jsonResponse({ data: [], has_more: true, next_page: 'same' });
-  await expect(openai.poll(account({ adapter_id: 'openai' }), { adminKey: 'k' }, { now: NOW, fetchImpl: looping })).rejects.toThrow(/pagination/);
+  await expect(openai.poll(account({ adapter_id: 'openai' }), { adminKey: 'k' }, { now: NOW, fetchImpl: looping })).rejects.toThrow(/report streams failed/);
   const urls: string[] = [];
   const fake: typeof fetch = async input => {
     urls.push(String(input));
@@ -403,4 +403,12 @@ it('marks partial Cloudflare GraphQL errors and ignores absent numeric headers',
   expect(snaps[0].status).toBe('GRAPHQL_ERROR');
   expect(snaps[0].confidence).toBe('low');
   expect(cloudflare.parseResponseHeaders(new Headers(), 'm', 200)).toEqual([]);
+});
+
+it('keeps OpenAI costs when usage permissions fail', async () => {
+  const snaps = await openai.poll(account({ adapter_id: 'openai' }), { adminKey: 'k' }, {
+    now: NOW, fetchImpl: async input => String(input).includes('/costs') ? jsonResponse(fixture('openai-costs.json')) : jsonResponse({}, 403),
+  });
+  expect(snaps.find(s => s.bucketKind === 'REQUESTS')?.status).toBe('POLL_ERROR');
+  expect(snaps.find(s => s.bucketKind === 'SPEND')?.used).toBe(0.5);
 });

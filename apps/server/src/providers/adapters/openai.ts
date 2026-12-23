@@ -102,6 +102,7 @@ const openai: ProviderAdapter = {
     const projectFilter = account.config.projectId ? '&project_ids=' + encodeURIComponent(String(account.config.projectId)) : '';
     const monthStart = Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth(), 1);
 
+    try {
     const usagePages = await fetchAllPages(
       base,
       // 24 hourly buckets from 00:00 UTC cover the whole UTC day, including the current partial hour.
@@ -147,6 +148,12 @@ const openai: ProviderAdapter = {
       }),
     );
 
+    } catch (error) {
+
+      out.push(snapshot({ modelPattern: '*', bucketKind: 'REQUESTS', windowKind: 'fixed_daily_utc',
+        telemetrySource: 'LIVE_API', status: 'POLL_ERROR', rawMetadata: { source: 'organization/usage/completions' } }));
+    }
+    try {
     const costPages = await fetchAllPages(
       base,
       `/organization/costs?bucket_width=1d&limit=7&start_time=${Math.floor(monthStart / 1000)}&end_time=${Math.floor(now / 1000)}${projectFilter}`,
@@ -185,6 +192,12 @@ const openai: ProviderAdapter = {
         }),
       }),
     );
+    } catch (error) {
+
+      out.push(snapshot({ modelPattern: '*', bucketKind: 'SPEND', windowKind: 'fixed_daily_utc',
+        telemetrySource: 'LIVE_API', status: 'POLL_ERROR', rawMetadata: { source: 'organization/costs' } }));
+    }
+    if (out.every(s => s.status === 'POLL_ERROR')) throw new Error('OpenAI admin API report streams failed');
     return out;
   },
   parseResponseHeaders(headers, _model, _status) {

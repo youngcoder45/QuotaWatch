@@ -1,7 +1,7 @@
 # Graph Report - quotawatch  (2026-12-23)
 
 ## Corpus Check
-- 142 files · ~100,925 words
+- 142 files · ~101,155 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 7 file(s) not represented in the graph (top: (none) 5, .example 1, .tsbuildinfo 1)
 
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `62275e96`
+- Built from commit: `514fb9c9`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -281,7 +281,7 @@ Nodes (4): secret-scan, name, runs-on, timeout-minutes
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `jobs` connect `ci.yml` to `checks`, `docker`, `secret-scan`?**
-  _High betweenness centrality (0.038) - this node is a cross-community bridge._
+  _High betweenness centrality (0.040) - this node is a cross-community bridge._
 - **Are the 3 inferred relationships involving `createProxyHandler()` (e.g. with `.feed()` and `.finish()`) actually correct?**
   _`createProxyHandler()` has 3 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `RFC-3339` to the rest of the system?**
@@ -289,8 +289,8 @@ _Questions this graph is uniquely positioned to answer:_
 - **Should `registry.ts` be split into smaller, more focused modules?**
   _Cohesion score 0.05989430416911333 - nodes in this community are weakly interconnected._
 - **Why does `vitest` connect `db/index.ts` to `registry.ts`, `handler.ts`, `alerts.ts`, `server/package.json`, `evaluator.ts`, `windows.ts`, `routes/settings.ts`, `telemetry/ingest.ts`, `getSqlite`, `migrate.ts`?**
-  _High betweenness centrality (0.017) - this node is a cross-community bridge._
+  _High betweenness centrality (0.018) - this node is a cross-community bridge._
 - **Should `handler.ts` be split into smaller, more focused modules?**
   _Cohesion score 0.06201923076923077 - nodes in this community are weakly interconnected._
-- **Why does `checks` connect `checks` to `ci.yml`, `steps`?**
-  _High betweenness centrality (0.012) - this node is a cross-community bridge._
+- **Why does `drizzle-orm` connect `db/index.ts` to `alerts.ts`, `poller/index.ts`, `server/package.json`, `src/index.ts`, `routes/settings.ts`, `schema.ts`, `accounts.ts`, `monitor.ts`, `routes/ingest.ts`?**
+  _High betweenness centrality (0.017) - this node is a cross-community bridge._

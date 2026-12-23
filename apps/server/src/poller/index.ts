@@ -77,20 +77,31 @@ export async function pollAccount(
       return { ok: false, snapshots: 0, error: state.lastError };
     }
     let applied = 0;
-    getSqlite().transaction(() => {
-      for (const snap of snapshots) {
-        if (snap.status && /ERROR/.test(snap.status)) throw new Error(snap.status);
-        applySnapshot(db, account, snap, now);
-        for (const report of snap.reports || []) ingestReport(getSqlite(), account, report);
-        applied++;
+    let failures = 0;
+    for (const snap of snapshots) {
+      const stream = String(snap.rawMetadata?.source || snap.bucketKind);
+      try {
+        getSqlite().transaction(() => {
+          if (snap.status && /ERROR/.test(snap.status)) throw new Error('Report unavailable.');
+          applySnapshot(db, account, snap, now);
+          for (const report of snap.reports || []) ingestReport(getSqlite(), account, report);
+          const partial = snap.reports?.some(r => !r.complete) || snap.rawMetadata?.costStatus === 'unavailable' || snap.rawMetadata?.managementStatus === 'unavailable';
+          getSqlite().prepare('INSERT OR REPLACE INTO telemetry_sync VALUES (?, ?, ?, ?, ?)')
+            .run(account.id, stream, JSON.stringify({ through: now }), partial ? 'partial' : 'healthy', now);
+          applied++;
+        })();
+      } catch {
+        failures++;
+        getSqlite().prepare('INSERT OR REPLACE INTO telemetry_sync VALUES (?, ?, NULL, ?, ?)').run(account.id, stream, 'error', now);
       }
-      getSqlite().prepare('INSERT OR REPLACE INTO telemetry_sync VALUES (?, ?, ?, ?, ?)')
-        .run(account.id, 'poll', JSON.stringify({ through: now }), snapshots.some(s => s.reports?.some(r => !r.complete)) ? 'partial' : 'healthy', now);
-    })();
+    }
+    if (!applied) throw new Error('No report streams could be applied.');
+    getSqlite().prepare('INSERT OR REPLACE INTO telemetry_sync VALUES (?, ?, ?, ?, ?)')
+      .run(account.id, 'poll', JSON.stringify({ through: now }), failures || snapshots.some(s => s.reports?.some(r => !r.complete) || s.rawMetadata?.costStatus === 'unavailable' || s.rawMetadata?.managementStatus === 'unavailable') ? 'partial' : 'healthy', now);
     refreshProxyBuckets(db, [account.id], now);
     state.lastPollAt = now;
     state.lastSuccessAt = now;
-    state.lastError = null;
+    state.lastError = failures ? 'Some report streams are unavailable.' : null;
     state.failures = 0;
     state.stale = false;
     state.nextPollAt = now + jitter((account.pollIntervalSec || 300) * 1000);

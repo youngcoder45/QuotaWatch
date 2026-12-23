@@ -13,7 +13,9 @@ const preference: Record<string, number> = { proxy: 0, sdk: 1, cli: 2, legacy: 3
 export function reconcileMetric(sqlite: Database.Database, scopeId: string, metric: Metric, from: number, to: number): ReconciledMetric {
   if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from < 0 || to <= from) throw new Error('Invalid reconciliation interval.');
   const field = metric === 'cost' ? 'cost_usd' : metric;
-  const rows = sqlite.prepare('SELECT * FROM telemetry_observations WHERE scope_id = ? ORDER BY occurred_at, received_at, id').all(scopeId) as Observation[];
+  const rows = sqlite.prepare(`SELECT * FROM telemetry_observations WHERE scope_id = ? AND attempt_key IN
+    (SELECT attempt_key FROM telemetry_observations WHERE scope_id = ? AND occurred_at >= ? AND occurred_at < ?)
+    ORDER BY occurred_at, received_at, id`).all(scopeId, scopeId, from, to) as Observation[];
   const attempts = new Map<string, Observation[]>();
   for (const row of rows) {
     const list = attempts.get(row.attempt_key) || [];
