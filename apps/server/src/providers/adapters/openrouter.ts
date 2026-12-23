@@ -69,14 +69,15 @@ const openrouter: ProviderAdapter = {
   },
   async poll(account, secrets, opts = {}) {
     const key = secrets.apiKey?.trim();
-    if (!key) return [];
+    if (!key && !secrets.managementKey?.trim()) return [];
     const out: NormalizedSnapshot[] = [];
     const base = (((account as any).base_url as string | null) || 'https://openrouter.ai/api/v1').replace(/\/+$/, '');
+    if (key) {
     const res = await fetchJson(`${base}/key`, { headers: bearer(key) }, opts);
     if (!res.ok) throw new Error(`OpenRouter key ${res.status}: ${res.text.slice(0, 300)}`);
     const data = res.json?.data ?? res.json ?? {};
     const usage = firstNumber(data.usage);
-    const usageMonthly = firstNumber(data.usage_monthly) ?? usage;
+    const usageMonthly = firstNumber(data.usage_monthly);
     const usageDaily = firstNumber(data.usage_daily);
     const usageWeekly = firstNumber(data.usage_weekly);
     const limit = firstNumber(data.limit);
@@ -85,7 +86,7 @@ const openrouter: ProviderAdapter = {
     const budgetLimit = limit ?? effectiveBudget ?? account.config?.monthlyBudget ?? null;
     let remaining = limitRemaining;
     if (remaining == null && budgetLimit != null && usageMonthly != null) {
-      remaining = Math.max(0, budgetLimit - usageMonthly);
+      remaining = usage != null ? Math.max(0, budgetLimit - usage) : null;
     }
     const resetAt = parseResetTime(data.limit_reset);
     if (budgetLimit != null || usageMonthly != null || remaining != null) {
@@ -93,9 +94,9 @@ const openrouter: ProviderAdapter = {
         snapshot({
           modelPattern: '*',
           bucketKind: 'USD_BALANCE',
-          windowKind: 'monthly_cycle_day',
+          windowKind: 'manual',
           limit: budgetLimit,
-          used: usageMonthly,
+          used: usage ?? usageMonthly,
           remaining,
           resetAt,
           unit: 'USD',
@@ -115,6 +116,17 @@ const openrouter: ProviderAdapter = {
           },
         }),
       );
+    }
+
+    if (usageMonthly != null) {
+      const now = opts.now ?? Date.now();
+      const monthStart = Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth(), 1);
+      out.push(snapshot({ modelPattern: '*', bucketKind: 'SPEND', windowKind: 'monthly_cycle_day', unit: 'USD',
+        used: usageMonthly, telemetrySource: 'LIVE_API',
+        reports: now > monthStart ? [{ stream: 'openrouter.monthly', metric: 'cost', unit: 'USD', startAt: monthStart, endAt: now,
+          value: usageMonthly, observedAt: now, complete: false, revision: String(now) }] : [],
+        rawMetadata: { source: 'key.usage_monthly' } }));
+    }
     }
 
     const managementKey = secrets.managementKey?.trim();
@@ -140,6 +152,9 @@ const openrouter: ProviderAdapter = {
             }),
           );
         }
+      } else {
+        if (!out.length) throw new Error('OpenRouter credits HTTP ' + cres.status);
+        out[0].rawMetadata = { ...out[0].rawMetadata, managementStatus: 'unavailable' };
       }
     }
     return out;

@@ -1,3 +1,5 @@
+import { num } from '../parsers/headers';
+import { safeFetch } from '../../lib/safeFetch';
 import type { NormalizedSnapshot, ParsedLimitSignal, ProviderAdapter, UsageNumbers } from '../types';
 import { classifyGeneric } from '../parsers/errors';
 import { preset, snapshot, utcDateString, utcDayStart } from './common';
@@ -67,7 +69,7 @@ const cloudflare: ProviderAdapter = {
     const apiToken = secrets.apiToken?.trim();
     if (!accountId || !apiToken) return [];
     const now = opts.now ?? Date.now();
-    const fetchImpl = opts.fetchImpl || fetch;
+    const fetchImpl = opts.fetchImpl || safeFetch;
     let status = 0;
     let json: any = null;
     let text = '';
@@ -124,8 +126,8 @@ const cloudflare: ProviderAdapter = {
         remaining: graphqlEmpty || graphqlNeurons == null ? null : Math.max(0, 10000 - graphqlNeurons),
         unit: 'neurons',
         telemetrySource: 'LIVE_API',
-        confidence: graphqlEmpty ? 'low' : 'high',
-        status: graphqlEmpty ? (hasErrors ? 'GRAPHQL_ERROR' : 'GRAPHQL_EMPTY_OR_DELAYED') : 'OK',
+        confidence: graphqlEmpty || hasErrors ? 'low' : 'high',
+        status: hasErrors ? 'GRAPHQL_ERROR' : graphqlEmpty ? 'GRAPHQL_EMPTY_OR_DELAYED' : 'OK',
         rawMetadata: {
           graphqlEmpty,
           graphqlNeurons,
@@ -137,17 +139,17 @@ const cloudflare: ProviderAdapter = {
     ];
   },
   parseResponseHeaders(headers, model, _status): ParsedLimitSignal[] {
-    const limit = Number(headers && typeof (headers as any).get === 'function' ? (headers as Headers).get('x-ratelimit-limit') : NaN);
-    const remaining = Number(headers && typeof (headers as any).get === 'function' ? (headers as Headers).get('x-ratelimit-remaining') : NaN);
-    if (!Number.isFinite(limit) && !Number.isFinite(remaining)) return [];
+    const limit = num(headers && typeof (headers as any).get === 'function' ? (headers as Headers).get('x-ratelimit-limit') : undefined);
+    const remaining = num(headers && typeof (headers as any).get === 'function' ? (headers as Headers).get('x-ratelimit-remaining') : undefined);
+    if (limit == null && remaining == null) return [];
     return [
       {
         bucketKind: 'REQUESTS',
         modelPattern: model || '*',
         windowKind: 'rolling_1m',
-        limit: Number.isFinite(limit) ? limit : null,
-        remaining: Number.isFinite(remaining) ? remaining : null,
-        used: Number.isFinite(limit) && Number.isFinite(remaining) ? Math.max(0, limit - remaining) : null,
+        limit: limit,
+        remaining: remaining,
+        used: limit != null && remaining != null ? Math.max(0, limit - remaining) : null,
         unit: 'requests',
       },
     ];

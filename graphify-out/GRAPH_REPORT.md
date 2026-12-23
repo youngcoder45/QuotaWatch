@@ -1,17 +1,17 @@
 # Graph Report - quotawatch  (2026-12-23)
 
 ## Corpus Check
-- 136 files · ~98,300 words
+- 136 files · ~98,564 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 7 file(s) not represented in the graph (top: (none) 5, .example 1, .tsbuildinfo 1)
 
 ## Summary
-- 1116 nodes · 2966 edges · 53 communities (52 shown, 1 thin omitted)
+- 1116 nodes · 2970 edges · 53 communities (52 shown, 1 thin omitted)
 - Extraction: 100% EXTRACTED · 0% INFERRED · 0% AMBIGUOUS · INFERRED: 14 edges (avg confidence: 0.83)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `c6e259a0`
+- Built from commit: `2cea00d1`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -88,10 +88,10 @@
   apps/web/src/pages/Alerts.tsx → apps/web/src/lib/api.ts
 - `eventAction()` --calls--> `post()`  [EXTRACTED]
   apps/web/src/pages/Alerts.tsx → apps/web/src/lib/api.ts
-- `event()` --indirect_call--> `account()`  [INFERRED]
-  apps/server/test/reconciliation.test.ts → apps/server/test/pollers.test.ts
-- `report()` --indirect_call--> `account()`  [INFERRED]
-  apps/server/test/reconciliation.test.ts → apps/server/test/pollers.test.ts
+- `publicEvent()` --calls--> `parseJson()`  [EXTRACTED]
+  apps/server/src/routes/alerts.ts → apps/server/src/engine/monitor.ts
+- `publicRule()` --calls--> `parseJson()`  [EXTRACTED]
+  apps/server/src/routes/alerts.ts → apps/server/src/engine/monitor.ts
 
 ## Import Cycles
 - None detected.
@@ -315,16 +315,16 @@ Nodes (5): buildPayload(), numberOrUndefined(), opts, readSnapshot(), syncOnce()
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `jobs` connect `ci.yml` to `checks`, `docker`, `secret-scan`?**
-  _High betweenness centrality (0.024) - this node is a cross-community bridge._
+  _High betweenness centrality (0.029) - this node is a cross-community bridge._
 - **Are the 3 inferred relationships involving `createProxyHandler()` (e.g. with `.feed()` and `.finish()`) actually correct?**
   _`createProxyHandler()` has 3 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `RFC-3339` to the rest of the system?**
   _1 weakly-connected nodes found - possible missing edges._
 - **Should `registry.ts` be split into smaller, more focused modules?**
-  _Cohesion score 0.058669400774663934 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.05889724310776942 - nodes in this community are weakly interconnected._
 - **Why does `vitest` connect `registry.ts` to `handler.ts`, `alerts.ts`, `server/package.json`, `evaluator.ts`, `windows.ts`, `getSqlite`, `db/index.ts`, `migrate.ts`, `vault.ts`?**
-  _High betweenness centrality (0.017) - this node is a cross-community bridge._
+  _High betweenness centrality (0.018) - this node is a cross-community bridge._
 - **Should `handler.ts` be split into smaller, more focused modules?**
   _Cohesion score 0.06299603174603174 - nodes in this community are weakly interconnected._
-- **Why does `drizzle-orm` connect `src/index.ts` to `alerts.ts`, `poller/index.ts`, `server/package.json`, `routes/settings.ts`, `auth.ts`, `db/index.ts`, `accounts.ts`, `monitor.ts`, `schema.ts`, `routes/ingest.ts`?**
-  _High betweenness centrality (0.014) - this node is a cross-community bridge._
+- **Why does `checks` connect `checks` to `ci.yml`, `steps`?**
+  _High betweenness centrality (0.011) - this node is a cross-community bridge._

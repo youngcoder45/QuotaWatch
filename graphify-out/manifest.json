@@ -54,9 +54,9 @@
     "semantic_hash": ""
   },
   "apps/server/src/engine/monitor.ts": {
-    "mtime": 1798049581.3392298,
-    "seen": 1798049586.434411,
-    "ast_hash": "f8d02f2811608036614f7457407bfe07",
+    "mtime": 1798049727.6401465,
+    "seen": 1798049747.2166514,
+    "ast_hash": "4e17b71bd8973d825520f5a9b165e0b8",
     "semantic_hash": ""
   },
   "apps/server/src/engine/predictor.ts": {
@@ -150,9 +150,9 @@
     "semantic_hash": ""
   },
   "apps/server/src/providers/adapters/cloudflare.ts": {
-    "mtime": 1797959552.2307777,
-    "seen": 1797959714.1212122,
-    "ast_hash": "4ab59a512e991101ffc8580a72f5bf6d",
+    "mtime": 1798049727.639797,
+    "seen": 1798049747.216686,
+    "ast_hash": "44c8ad56f522aa336e774e1c8a7823e8",
     "semantic_hash": ""
   },
   "apps/server/src/providers/adapters/cohere.ts": {
@@ -234,9 +234,9 @@
     "semantic_hash": ""
   },
   "apps/server/src/providers/adapters/openrouter.ts": {
-    "mtime": 1797959552.2147777,
-    "seen": 1797959714.1212406,
-    "ast_hash": "1c6a63044c67bf0327606c481e888323",
+    "mtime": 1798049727.6395385,
+    "seen": 1798049747.216707,
+    "ast_hash": "e913df4669dd7e9877fbd52d18410892",
     "semantic_hash": ""
   },
   "apps/server/src/providers/adapters/sambanova.ts": {
@@ -721,9 +721,9 @@
     "semantic_hash": ""
   },
   "apps/server/test/pollers.test.ts": {
-    "mtime": 1798049685.882742,
-    "seen": 1798049688.9065292,
-    "ast_hash": "3dc41dc1e12581bb6bdbd1c4e70bf135",
+    "mtime": 1798049745.181199,
+    "seen": 1798049747.2167704,
+    "ast_hash": "b11655667cd7c04b1441a77a422ecb24",
     "semantic_hash": ""
   },
   ".github/ISSUE_TEMPLATE/adapter_drift.yml": {

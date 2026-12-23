@@ -483,7 +483,7 @@ export function refreshProxyBuckets(db: Db, onlyAccountIds?: string[], now = Dat
         if (graphqlEmpty) {
           used = local > 0 ? local : graphqlNeurons ?? null;
         } else {
-          used = Math.max(graphqlNeurons ?? 0, local);
+          used = graphqlNeurons;
           if (used === 0 && graphqlNeurons == null) used = null;
         }
         const newMeta = {
@@ -497,11 +497,11 @@ export function refreshProxyBuckets(db: Db, onlyAccountIds?: string[], now = Dat
               ? 'GRAPHQL_ERROR'
               : 'GRAPHQL_EMPTY_OR_DELAYED'
             : meta.status || 'OK',
-          displayFormula: 'max(graphqlNeurons, localProxyEstimatedNeurons)',
+          displayFormula: 'provider report; local estimate shown separately',
         };
         const remaining = used != null && limit != null ? Math.max(0, limit - used) : null;
         if (used !== bucket.usedValue || remaining !== bucket.remainingValue || JSON.stringify(newMeta) !== bucket.rawMetadataJson) {
-          updateBucketRow(db, bucket, { used, remaining, resetAt: bounds?.resetAt ?? bucket.resetAt, rawMetadata: newMeta, updatedAt: now });
+          updateBucketRow(db, bucket, { used, remaining, resetAt: bounds?.resetAt ?? bucket.resetAt, rawMetadata: newMeta, updatedAt: bucket.updatedAt, confidence: graphqlEmpty ? 'low' : bucket.confidence });
         }
         continue;
       }

@@ -379,3 +379,28 @@ it('paginates Anthropic usage and preserves decimal-cent cost reports', async ()
   expect(snaps[0].used).toBe(30);
   expect(snaps.find(s => s.bucketKind === 'SPEND')?.used).toBe(1.255);
 });
+
+it('polls OpenRouter management credits without a standard key', async () => {
+  const snaps = await openrouter.poll(account({ adapter_id: 'openrouter' }), { managementKey: 'm' }, {
+    now: NOW, fetchImpl: async input => {
+      expect(String(input)).toContain('/credits');
+      return jsonResponse(fixture('openrouter-credits.json'));
+    },
+  });
+  expect(snaps[0].modelPattern).toBe('@management');
+});
+it('does not relabel OpenRouter lifetime usage as monthly usage', async () => {
+  const snaps = await openrouter.poll(account({ adapter_id: 'openrouter' }), { apiKey: 'k' }, {
+    now: NOW, fetchImpl: async () => jsonResponse({ data: { usage: 99, limit: 100 } }),
+  });
+  expect(snaps[0]).toMatchObject({ windowKind: 'manual', used: 99 });
+  expect(snaps.some(s => s.reports?.length)).toBe(false);
+});
+it('marks partial Cloudflare GraphQL errors and ignores absent numeric headers', async () => {
+  const payload = fixture('cloudflare-neurons.json');
+  payload.errors = [{ message: 'partial' }];
+  const snaps = await cloudflare.poll(account({ adapter_id: 'cloudflare' }), { accountId: 'a', apiToken: 't' }, { now: NOW, fetchImpl: async () => jsonResponse(payload) });
+  expect(snaps[0].status).toBe('GRAPHQL_ERROR');
+  expect(snaps[0].confidence).toBe('low');
+  expect(cloudflare.parseResponseHeaders(new Headers(), 'm', 200)).toEqual([]);
+});
