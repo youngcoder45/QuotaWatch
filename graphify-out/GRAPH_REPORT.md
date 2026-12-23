@@ -1,17 +1,17 @@
 # Graph Report - quotawatch  (2026-12-24)
 
 ## Corpus Check
-- 146 files · ~102,857 words
+- 146 files · ~103,077 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 7 file(s) not represented in the graph (top: (none) 5, .example 1, .tsbuildinfo 1)
 
 ## Summary
-- 1144 nodes · 3086 edges · 39 communities (35 shown, 4 thin omitted)
+- 1144 nodes · 3093 edges · 44 communities (40 shown, 4 thin omitted)
 - Extraction: 99% EXTRACTED · 1% INFERRED · 0% AMBIGUOUS · INFERRED: 16 edges (avg confidence: 0.83)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `41b3dee8`
+- Built from commit: `d82ca16d`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -19,7 +19,7 @@
 - registry.ts
 - ci.yml
 - handler.ts
-- accounts.ts
+- alerts.ts
 - ProviderDetail.tsx
 - web/package.json
 - Settings
@@ -36,11 +36,16 @@
 - ConcurrencyTracker
 - BurnRateSparkline.tsx
 - post
+- accounts.ts
 - compilerOptions
+- auth.ts
 - ProviderDetail
 - routes/settings.ts
+- src/index.ts
 - updates
+- vault.ts
 - attributes
+- http.ts
 - attributes
 - documentation.yml
 - feature_request.yml
@@ -56,13 +61,13 @@
 - EventBus
 
 ## God Nodes (most connected - your core abstractions)
-1. `getSqlite()` - 38 edges
+1. `getSqlite()` - 39 edges
 2. `ProviderDetail()` - 37 edges
 3. `registerAccountRoutes()` - 33 edges
 4. `post()` - 31 edges
 5. `createProxyHandler()` - 30 edges
-6. `classifyGeneric()` - 27 edges
-7. `buildTelemetry()` - 27 edges
+6. `buildTelemetry()` - 27 edges
+7. `classifyGeneric()` - 27 edges
 8. `evaluateAlerts()` - 26 edges
 9. `ProviderAdapter` - 25 edges
 10. `ParsedLimitSignal` - 25 edges
@@ -70,19 +75,19 @@
 ## Surprising Connections (you probably didn't know these)
 - `TestContext` --references--> `Db`  [EXTRACTED]
   apps/server/test/helpers.ts → apps/server/src/db/index.ts
-- `getDbForTests()` --calls--> `getDb()`  [EXTRACTED]
-  apps/server/test/helpers.ts → apps/server/src/db/index.ts
 - `changePassword()` --calls--> `post()`  [EXTRACTED]
   apps/web/src/pages/Settings.tsx → apps/web/src/lib/api.ts
 - `setupOwner()` --calls--> `post()`  [EXTRACTED]
   apps/web/src/pages/Settings.tsx → apps/web/src/lib/api.ts
 - `addRule()` --calls--> `post()`  [EXTRACTED]
   apps/web/src/pages/Alerts.tsx → apps/web/src/lib/api.ts
+- `eventAction()` --calls--> `post()`  [EXTRACTED]
+  apps/web/src/pages/Alerts.tsx → apps/web/src/lib/api.ts
 
 ## Import Cycles
 - None detected.
 
-## Communities (39 total, 4 thin omitted)
+## Communities (44 total, 4 thin omitted)
 
 ### Community 0 - "registry.ts"
 Cohesion: 0.06
@@ -93,12 +98,12 @@ Cohesion: 0.17
 Nodes (11): name, runs-on, timeout-minutes, concurrency, cancel-in-progress, group, jobs, audit (+3 more)
 
 ### Community 2 - "handler.ts"
-Cohesion: 0.07
-Nodes (49): safeEqual(), ProviderAccountRow, extractModelFromRequest(), extractModelFromResponse(), computeCostUsd(), DEFAULT_MODEL_PRICES, DEFAULT_NEURON_RATES, DEFAULT_PRICE_TABLE (+41 more)
+Cohesion: 0.05
+Nodes (62): safeEqual(), alertEvents, alertRules, ProviderAccountRow, providerAccounts, QuotaBucketRow, quotaBuckets, RequestLogRow (+54 more)
 
-### Community 3 - "accounts.ts"
-Cohesion: 0.06
-Nodes (72): AlertMessage, ChannelResult, dispatchAlert(), DispatchResult, escapeHtml(), isEmailConfigured(), sendEmail(), sendWebhook() (+64 more)
+### Community 3 - "alerts.ts"
+Cohesion: 0.12
+Nodes (24): AlertMessage, ChannelResult, dispatchAlert(), DispatchResult, escapeHtml(), isEmailConfigured(), sendEmail(), sendWebhook() (+16 more)
 
 ### Community 4 - "ProviderDetail.tsx"
 Cohesion: 0.18
@@ -146,7 +151,7 @@ Nodes (23): name, runs-on, steps, timeout-minutes, jobs, analyze, name, on (+15 
 
 ### Community 15 - "monitor.ts"
 Cohesion: 0.05
-Nodes (83): DemoBucketSpec, AlertEventRow, AlertRuleRow, canFire(), cooldownKey(), inQuietHours(), is429Spike(), localMinutes() (+75 more)
+Nodes (76): DemoBucketSpec, AlertEventRow, AlertRuleRow, canFire(), cooldownKey(), inQuietHours(), is429Spike(), localMinutes() (+68 more)
 
 ### Community 16 - "compilerOptions"
 Cohesion: 0.11
@@ -156,25 +161,45 @@ Nodes (17): compilerOptions, allowImportingTsExtensions, isolatedModules, jsx, l
 Cohesion: 0.11
 Nodes (21): App(), Shell(), Layout(), NAV, api(), ApiError, get(), severityStyle() (+13 more)
 
+### Community 20 - "accounts.ts"
+Cohesion: 0.18
+Nodes (22): accountRowToLike(), bucketResetRule(), parseJson(), seedAccountBuckets(), asBool(), slugify(), extractJsonPath(), forgetAccount() (+14 more)
+
 ### Community 21 - "compilerOptions"
 Cohesion: 0.13
 Nodes (14): compilerOptions, esModuleInterop, forceConsistentCasingInFileNames, lib, module, moduleResolution, noEmit, noUncheckedIndexedAccess (+6 more)
+
+### Community 22 - "auth.ts"
+Cohesion: 0.21
+Nodes (16): verifyPassword(), bodyJson(), Attempt, attempts, clearThrottle(), isThrottled(), prune(), recordFailure() (+8 more)
 
 ### Community 23 - "ProviderDetail"
 Cohesion: 0.17
 Nodes (14): fmtTime(), fmtUtcClock(), pad(), buildSnippets(), ProviderDetail(), applyManualPercent(), bucketAction(), pollNow() (+6 more)
 
 ### Community 24 - "routes/settings.ts"
-Cohesion: 0.06
-Nodes (78): decryptJson(), decryptString(), encryptJson(), encryptString(), loadMasterKey(), maskSecret(), maskSecrets(), resetVaultKeyCache() (+70 more)
+Cohesion: 0.15
+Nodes (28): encryptJson(), clearDemo(), DEMO_LOGS, demoAccounts(), DemoAccountSpec, seedDemo(), migrateV2(), DEFAULT_ALERT_RULES (+20 more)
+
+### Community 25 - "src/index.ts"
+Cohesion: 0.13
+Nodes (13): Db, emitTelemetryNow(), app, cwd, db, port, proxyHandler, webDist (+5 more)
 
 ### Community 26 - "updates"
 Cohesion: 0.10
 Nodes (19): include, prefix, dependency-type, patterns, development, github-actions, production, dependency-type (+11 more)
 
+### Community 27 - "vault.ts"
+Cohesion: 0.30
+Nodes (12): decryptJson(), decryptString(), encryptString(), loadMasterKey(), maskSecret(), maskSecrets(), resetVaultKeyCache(), signSession() (+4 more)
+
 ### Community 29 - "attributes"
 Cohesion: 0.12
 Nodes (16): description, label, options, placeholder, render, value, body, attributes (+8 more)
+
+### Community 30 - "http.ts"
+Cohesion: 0.26
+Nodes (10): asNumber(), hasProxyHeaders(), isLoopbackIp(), isLoopbackRequest(), buildFilters(), csvEscape(), LogFilters, mapLogRow() (+2 more)
 
 ### Community 31 - "attributes"
 Cohesion: 0.12
@@ -197,8 +222,8 @@ Cohesion: 0.06
 Nodes (33): addColumnIfMissing(), BASE_TABLES, hasColumn(), hasTable(), LATEST_SCHEMA_VERSION, migrate(), MigrateResult, migrateV1() (+25 more)
 
 ### Community 42 - "src/index.ts"
-Cohesion: 0.07
-Nodes (57): hashPassword(), closeDb(), getSqlite(), initDb(), resolveDbPath(), alertEvents, alertRules, providerAccounts (+49 more)
+Cohesion: 0.06
+Nodes (76): hashPassword(), closeDb(), getDb(), getSqlite(), initDb(), resolveDbPath(), applySnapshot(), consumptionForRows() (+68 more)
 
 ### Community 43 - "steps"
 Cohesion: 0.27
@@ -233,16 +258,16 @@ Nodes (4): secret-scan, name, runs-on, timeout-minutes
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `jobs` connect `ci.yml` to `checks`, `docker`, `secret-scan`?**
-  _High betweenness centrality (0.027) - this node is a cross-community bridge._
+  _High betweenness centrality (0.041) - this node is a cross-community bridge._
 - **Are the 3 inferred relationships involving `createProxyHandler()` (e.g. with `.feed()` and `.finish()`) actually correct?**
   _`createProxyHandler()` has 3 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `RFC-3339` to the rest of the system?**
   _1 weakly-connected nodes found - possible missing edges._
 - **Should `registry.ts` be split into smaller, more focused modules?**
   _Cohesion score 0.0630967741935484 - nodes in this community are weakly interconnected._
-- **Why does `ConcurrencyTracker` connect `ConcurrencyTracker` to `handler.ts`?**
-  _High betweenness centrality (0.016) - this node is a cross-community bridge._
+- **Why does `drizzle-orm` connect `src/index.ts` to `handler.ts`, `alerts.ts`, `server/package.json`, `monitor.ts`, `accounts.ts`, `auth.ts`, `routes/settings.ts`, `src/index.ts`?**
+  _High betweenness centrality (0.018) - this node is a cross-community bridge._
 - **Should `handler.ts` be split into smaller, more focused modules?**
-  _Cohesion score 0.06874669487043893 - nodes in this community are weakly interconnected._
-- **Why does `vitest` connect `src/index.ts` to `registry.ts`, `handler.ts`, `accounts.ts`, `server/package.json`, `monitor.ts`, `routes/settings.ts`, `migrate.ts`?**
-  _High betweenness centrality (0.015) - this node is a cross-community bridge._
+  _Cohesion score 0.051228070175438595 - nodes in this community are weakly interconnected._
+- **Why does `audit` connect `ci.yml` to `steps`?**
+  _High betweenness centrality (0.017) - this node is a cross-community bridge._

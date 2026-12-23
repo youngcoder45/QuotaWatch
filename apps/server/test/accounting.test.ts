@@ -41,3 +41,14 @@ it('excludes unverified billing identities from global sums instead of risking d
   vi.spyOn(Date, 'now').mockReturnValue(now);
   expect(buildTelemetry(db).summary.accounting).toMatchObject({ reportedUsd: null, unverifiedScopes: 1 });
 });
+
+it('meters SDK and proxy evidence once in local quota buckets', async () => {
+  const { ingestObservation } = await import('../src/telemetry/ingest');
+  const { refreshProxyBuckets } = await import('../src/engine/monitor');
+  const now = Date.now();
+  getDb().insert(schema.quotaBuckets).values({ id: 'meter', accountId: a.id, bucketKind: 'REQUESTS', windowKind: 'rolling_1m',
+    modelPattern: '*', limitValue: 100, unit: 'requests', telemetrySource: 'PROXY_METER', updatedAt: now }).run();
+  for (const source of ['sdk', 'proxy'] as const) ingestObservation(getSqlite(), a, { source, eventId: source, upstreamRequestId: 'same', requests: 1, occurredAt: now - 1000 });
+  refreshProxyBuckets(getDb(), [a.id], now);
+  expect(getDb().select().from(schema.quotaBuckets).get()?.usedValue).toBe(1);
+});

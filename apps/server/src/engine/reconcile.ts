@@ -1,8 +1,9 @@
+import { modelMatches } from '../lib/models';
 import type Database from 'better-sqlite3';
 import type { Metric, ReconciledMetric } from '../telemetry/types';
 
 interface Observation {
-  attempt_key: string; correlation_key: string | null; source: string; occurred_at: number; received_at: number;
+  account_id: string; model: string | null; attempt_key: string; correlation_key: string | null; source: string; occurred_at: number; received_at: number;
   requests: number | null; tokens: number | null; cost_usd: number | null; estimated: number;
 }
 interface Report {
@@ -10,7 +11,7 @@ interface Report {
 }
 const preference: Record<string, number> = { proxy: 0, sdk: 1, cli: 2, legacy: 3 };
 /** Aggregate reports cover events; they are never added to the events they cover. */
-export function reconcileMetric(sqlite: Database.Database, scopeId: string, metric: Metric, from: number, to: number): ReconciledMetric {
+export function reconcileMetric(sqlite: Database.Database, scopeId: string, metric: Metric, from: number, to: number, options: { localOnly?: boolean; accountIds?: string[]; modelPattern?: string } = {}): ReconciledMetric {
   if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from < 0 || to <= from) throw new Error('Invalid reconciliation interval.');
   const field = metric === 'cost' ? 'cost_usd' : metric;
   const rows = sqlite.prepare('SELECT * FROM telemetry_observations WHERE scope_id = ? ORDER BY occurred_at, received_at, id').all(scopeId) as Observation[];
@@ -26,12 +27,13 @@ export function reconcileMetric(sqlite: Database.Database, scopeId: string, metr
   for (const row of rows) if (row.correlation_key) parents.set(root(row.correlation_key), root(row.attempt_key));
   const attempts = new Map<string, Observation[]>();
   for (const row of rows) {
+    if (options.accountIds && !options.accountIds.includes(row.account_id)) continue;
     const key = root(row.attempt_key);
     const list = attempts.get(key) || [];
     list.push(row);
     attempts.set(key, list);
   }
-  const reports = sqlite.prepare(`SELECT * FROM provider_reports
+  const reports = options.localOnly ? [] : sqlite.prepare(`SELECT * FROM provider_reports
     WHERE scope_id = ? AND metric = ? AND start_at < ? AND end_at > ?
     ORDER BY observed_at DESC, id DESC`).all(scopeId, metric, to, from) as Report[];
   const latest = new Map<string, Report>();
@@ -48,6 +50,7 @@ export function reconcileMetric(sqlite: Database.Database, scopeId: string, metr
   let localCount = 0;
   let unknownEvents = 0;
   for (const observations of attempts.values()) {
+    if (options.modelPattern && !modelMatches(options.modelPattern, observations.find(o => o.model)?.model || '')) continue;
     // Earliest observation fixes attempt time; provider IDs must identify attempts, not retries.
     const occurredAt = observations[0].occurred_at;
     if (occurredAt < from || occurredAt >= to) continue;

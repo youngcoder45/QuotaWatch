@@ -1,4 +1,4 @@
-import { reconcileScope } from './reconcile';
+import { reconcileScope, reconcileMetric } from './reconcile';
 import { ensureScope } from '../telemetry/ingest';
 import { ingestObservation } from '../telemetry/ingest';
 import { randomUUID } from 'node:crypto';
@@ -529,7 +529,15 @@ export function refreshProxyBuckets(db: Db, onlyAccountIds?: string[], now = Dat
       const logs = logsSince(accountIds, bounds.start, now).filter((row) =>
         modelMatches(bucket.modelPattern, row.model || ''),
       );
-      const used = consumptionForRows(logs, bucket, adapterId);
+      let used: number | null = consumptionForRows(logs, bucket, adapterId);
+      const metric = ['REQUESTS', 'RPM', 'RPD', 'RPH', 'MONTHLY_CALLS'].includes(bucket.bucketKind) ? 'requests' :
+        ['TOKENS', 'TPM', 'TPD'].includes(bucket.bucketKind) && bucket.unit === 'tokens' ? 'tokens' :
+        ['SPEND', 'USD_BALANCE'].includes(bucket.bucketKind) && bucket.unit === 'USD' ? 'cost' : null;
+      if (metric && account.demo !== 1) {
+        const scopes = new Set(accountIds.map(id => ensureScope(getSqlite(), accountMap.get(id)!)));
+        const totals = [...scopes].map(scope => reconcileMetric(getSqlite(), scope, metric, bounds.start, now, { localOnly: true, accountIds, modelPattern: bucket.modelPattern }));
+        used = totals.some(t => t.unknownEvents) ? null : totals.reduce((sum, t) => sum + (t.provisional || 0), 0);
+      }
 
       // Rolling windows: resetAt tracks the oldest activity still inside the window.
       let resetAt = bounds.resetAt;
@@ -539,14 +547,14 @@ export function refreshProxyBuckets(db: Db, onlyAccountIds?: string[], now = Dat
         if (oldest != null) resetAt = oldest + ms;
         else resetAt = now + ms;
       }
-      const remaining = limit != null ? Math.max(0, limit - used) : null;
+      const remaining = limit != null && used != null ? Math.max(0, limit - used) : null;
 
       if (
         used !== bucket.usedValue ||
         remaining !== bucket.remainingValue ||
         Math.abs((resetAt ?? 0) - (bucket.resetAt ?? 0)) > 1000
       ) {
-        updateBucketRow(db, bucket, { used, remaining, resetAt, updatedAt: now, confidence: 'high' });
+        updateBucketRow(db, bucket, { used, remaining, resetAt, updatedAt: now, confidence: 'low', rawMetadata: { ...meta, coverage: 'observed local traffic only' } });
       }
     }
   }
