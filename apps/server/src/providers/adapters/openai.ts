@@ -20,10 +20,12 @@ async function fetchAllPages(
       throw new Error(`OpenAI admin API ${res.status}: ${res.text.slice(0, 300)}`);
     }
     pages.push(res.json);
-    if (!res.json?.has_more || !res.json?.next_page) break;
+    if (!res.json || !Array.isArray(res.json.data)) throw new Error('OpenAI admin API malformed report');
+    if (!res.json.has_more) return pages;
+    if (!res.json.next_page || res.json.next_page === page) throw new Error('OpenAI admin API invalid pagination');
     page = String(res.json.next_page);
   }
-  return pages;
+  throw new Error('OpenAI admin API pagination limit exceeded; report is incomplete');
 }
 
 const openai: ProviderAdapter = {
@@ -48,6 +50,7 @@ const openai: ProviderAdapter = {
     },
   ],
   configFields: [
+    { key: 'projectId', label: 'Project ID filter (optional)', type: 'text' },
     { key: 'chatgptPlus', label: 'Track ChatGPT Plus / Codex (manual 5h window)', type: 'boolean', default: false },
   ],
   defaultLimitsPreset: [
@@ -96,11 +99,13 @@ const openai: ProviderAdapter = {
     const startTime = Math.floor(dayStart / 1000);
     const base = 'https://api.openai.com/v1';
     const out: NormalizedSnapshot[] = [];
+    const projectFilter = account.config.projectId ? '&project_ids=' + encodeURIComponent(String(account.config.projectId)) : '';
+    const monthStart = Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth(), 1);
 
     const usagePages = await fetchAllPages(
       base,
       // 24 hourly buckets from 00:00 UTC cover the whole UTC day, including the current partial hour.
-      `/organization/usage/completions?bucket_width=1h&limit=24&start_time=${startTime}`,
+      `/organization/usage/completions?bucket_width=1h&limit=24&start_time=${startTime}&end_time=${Math.floor(now / 1000)}${projectFilter}`,
       adminKey,
       opts,
     );
@@ -128,13 +133,23 @@ const openai: ProviderAdapter = {
         unit: 'requests',
         telemetrySource: 'LIVE_API',
         confidence: 'high',
-        rawMetadata: { source: 'organization/usage/completions', inputTokens, outputTokens },
+        rawMetadata: { source: 'organization/usage/completions', inputTokens, outputTokens, coverage: 'completions only' },
+        reports: usagePages.flatMap(page => page.data).filter(bucket => Number(bucket.start_time) * 1000 >= dayStart).flatMap(bucket => {
+          const startAt = Number(bucket.start_time) * 1000;
+          const endAt = Math.min(Number(bucket.end_time) * 1000, now);
+          if (endAt <= startAt) return [];
+          const results = bucket.results || [];
+          return [
+            { stream: 'openai.completions', metric: 'requests' as const, unit: 'requests', value: results.reduce((n: number, r: any) => n + Number(r.num_model_requests || 0), 0) },
+            { stream: 'openai.completions', metric: 'tokens' as const, unit: 'tokens', value: results.reduce((n: number, r: any) => n + Number(r.input_tokens || 0) + Number(r.output_tokens || 0), 0) },
+          ].map(report => ({ ...report, startAt, endAt, observedAt: now, complete: false, revision: String(now) }));
+        }),
       }),
     );
 
     const costPages = await fetchAllPages(
       base,
-      `/organization/costs?bucket_width=1d&limit=7&start_time=${Math.floor(dayStart / 1000)}`,
+      `/organization/costs?bucket_width=1d&limit=7&start_time=${Math.floor(monthStart / 1000)}&end_time=${Math.floor(now / 1000)}${projectFilter}`,
       adminKey,
       opts,
     );
@@ -158,7 +173,16 @@ const openai: ProviderAdapter = {
         unit: 'USD',
         telemetrySource: 'LIVE_API',
         confidence: 'high',
-        rawMetadata: { source: 'organization/costs' },
+        rawMetadata: { source: 'organization/costs', reportingLag: true },
+        reports: costPages.flatMap(page => page.data).filter(bucket => Number(bucket.start_time) * 1000 >= monthStart).flatMap(bucket => {
+          const startAt = Number(bucket.start_time) * 1000;
+          const endAt = Math.min(Number(bucket.end_time) * 1000, now);
+          if (endAt <= startAt) return [];
+          if ((bucket.results || []).some((r: any) => String(r.amount?.currency || 'usd').toLowerCase() !== 'usd')) throw new Error('OpenAI cost currency is not USD');
+          return [{ stream: 'openai.costs', metric: 'cost' as const, unit: 'USD', startAt, endAt,
+            value: (bucket.results || []).reduce((n: number, r: any) => n + Number(r.amount?.value || 0), 0),
+            observedAt: now, complete: false, revision: String(now) }];
+        }),
       }),
     );
     return out;

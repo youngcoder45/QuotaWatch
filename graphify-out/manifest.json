@@ -222,9 +222,9 @@
     "semantic_hash": "99a90d947072dc903f626c03b43b3081"
   },
   "apps/server/src/providers/adapters/openai.ts": {
-    "mtime": 1797959552.2047777,
-    "seen": 1797959714.1212363,
-    "ast_hash": "0ea9baffe37a0f0b876343614687ac28",
+    "mtime": 1798049622.1665788,
+    "seen": 1798049646.5974212,
+    "ast_hash": "57059562c18c47f44ee1acb67cd737b3",
     "semantic_hash": ""
   },
   "apps/server/src/providers/adapters/opencode.ts": {
@@ -721,9 +721,9 @@
     "semantic_hash": ""
   },
   "apps/server/test/pollers.test.ts": {
-    "mtime": 1797959668.6105642,
-    "seen": 1797959714.1213117,
-    "ast_hash": "a180eedc7d216b0ccfd1ac65733ee27b",
+    "mtime": 1798049642.4862928,
+    "seen": 1798049646.5974739,
+    "ast_hash": "6188b558a27b11e31b24923ba8681f74",
     "semantic_hash": ""
   },
   ".github/ISSUE_TEMPLATE/adapter_drift.yml": {
@@ -883,15 +883,15 @@
     "semantic_hash": ""
   },
   "apps/server/src/engine/reconcile.ts": {
-    "mtime": 1798049456.5624115,
-    "seen": 1798049460.5618763,
-    "ast_hash": "836281f3f6c3718eb9f9b46a599ba004",
+    "mtime": 1798049642.4861424,
+    "seen": 1798049646.5973883,
+    "ast_hash": "504cf66cd8ec90f61cf50d9019797286",
     "semantic_hash": ""
   },
   "apps/server/test/reconciliation.test.ts": {
-    "mtime": 1798049456.562982,
-    "seen": 1798049460.561943,
-    "ast_hash": "752eda999c897263501849c0c6c740f2",
+    "mtime": 1798049642.4864302,
+    "seen": 1798049646.597477,
+    "ast_hash": "39c97dba33d4dac0b482d3bad41ee169",
     "semantic_hash": ""
   },
   "apps/server/src/routes/ingest.ts": {

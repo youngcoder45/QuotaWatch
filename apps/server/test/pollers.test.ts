@@ -354,3 +354,16 @@ describe('Z.ai monitor poll (fixtures)', () => {
     expect(snaps).toEqual([]);
   });
 });
+
+it('rejects OpenAI truncated pagination and records scoped interval reports', async () => {
+  const looping: typeof fetch = async () => jsonResponse({ data: [], has_more: true, next_page: 'same' });
+  await expect(openai.poll(account({ adapter_id: 'openai' }), { adminKey: 'k' }, { now: NOW, fetchImpl: looping })).rejects.toThrow(/pagination/);
+  const urls: string[] = [];
+  const fake: typeof fetch = async input => {
+    urls.push(String(input));
+    return jsonResponse(fixture(String(input).includes('/costs') ? 'openai-costs.json' : 'openai-usage-page2.json'));
+  };
+  const snaps = await openai.poll(account({ adapter_id: 'openai', config: { projectId: 'proj_A' } }), { adminKey: 'k' }, { now: NOW, fetchImpl: fake });
+  expect(urls.every(url => url.includes('project_ids=proj_A'))).toBe(true);
+  expect(snaps.find(s => s.bucketKind === 'SPEND')?.reports?.[0]).toMatchObject({ metric: 'cost', unit: 'USD', complete: false });
+});

@@ -45,3 +45,9 @@ it('preserves unknown costs and half-open intervals', () => {
   expect(reconcileMetric(getSqlite(), scope, 'cost', 0, 100).coverage).toBe('unknown');
   expect(reconcileMetric(getSqlite(), scope, 'cost', 100, 200)).toMatchObject({ total: null, unknownEvents: 1 });
 });
+
+it('replaces a growing current-period report instead of adding overlapping revisions', () => {
+  report(0, 100, 10);
+  report(0, 150, 12, 150, false);
+  expect(reconcileMetric(getSqlite(), scope, 'cost', 0, 200).reported).toBe(12);
+});

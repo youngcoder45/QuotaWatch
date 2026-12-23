@@ -25,7 +25,7 @@ export function reconcileMetric(sqlite: Database.Database, scopeId: string, metr
     ORDER BY observed_at DESC, id DESC`).all(scopeId, metric, to, from) as Report[];
   const latest = new Map<string, Report>();
   for (const report of reports) {
-    const key = JSON.stringify([report.stream, report.start_at, report.end_at]);
+    const key = JSON.stringify([report.stream, report.start_at]);
     if (!latest.has(key)) latest.set(key, report);
   }
   const selected = [...latest.values()].sort((a, b) => a.start_at - b.start_at || a.end_at - b.end_at);
