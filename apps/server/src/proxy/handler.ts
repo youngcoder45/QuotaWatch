@@ -94,14 +94,14 @@ setInterval(() => pruneRetryCache(Date.now()), 30_000).unref?.();
 
 const PROXY_METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']);
 
-/** Loopback clients need no key. Non-loopback clients must send x-quotawatch-proxy-key = QUOTAWATCH_PROXY_TOKEN. */
-function proxyAuthorized(req: FastifyRequest): { ok: boolean; message?: string } {
+/** Inference access is separate from owner sessions and collector ingestion. */
+export function proxyAuthorized(req: FastifyRequest, accountToken?: string): { ok: boolean; message?: string } {
   // Browser requests must never exercise stored inference credentials.
   if (req.headers.origin || req.headers['sec-fetch-site']) return { ok: false, message: 'Browser proxy requests are disabled.' };
-  if (isLoopbackRequest(req) && !process.env.QUOTAWATCH_PROXY_TOKEN?.trim()) return { ok: true };
-  const expected = process.env.QUOTAWATCH_PROXY_TOKEN?.trim();
+  if (isLoopbackRequest(req) && process.env.QUOTAWATCH_ALLOW_LOCAL_PROXY === 'true' && !accountToken && !process.env.QUOTAWATCH_PROXY_TOKEN?.trim()) return { ok: true };
+  const expected = accountToken || process.env.QUOTAWATCH_PROXY_TOKEN?.trim();
   if (!expected) {
-    return { ok: false, message: 'Remote proxy access is disabled. Set QUOTAWATCH_PROXY_TOKEN on the server.' };
+    return { ok: false, message: 'Proxy access requires an account proxy token or QUOTAWATCH_PROXY_TOKEN.' };
   }
   const provided = String(req.headers['x-quotawatch-proxy-key'] || '');
   if (!provided || !safeEqual(expected, provided)) {
@@ -268,16 +268,17 @@ export function createProxyHandler(deps: ProxyDeps) {
       reply.code(405).send({ error: { message: `Method ${req.method} is not allowed on the proxy`, type: 'quotawatch_proxy_error' } });
       return;
     }
-    const access = proxyAuthorized(req);
-    if (!access.ok) {
-      reply.code(401).send({ error: { message: access.message, type: 'quotawatch_proxy_error' } });
-      return;
-    }
     const params = req.params as { slug?: string; '*': string };
     const slug = params.slug || '';
     const account = deps.getAccountBySlug(slug);
     if (!account) {
       reply.code(404).send({ error: { message: `Unknown provider slug "${slug}"`, type: 'quotawatch_proxy_error' } });
+      return;
+    }
+    const secrets = decryptJson<Record<string, string>>(account.encryptedSecretsJson);
+    const access = proxyAuthorized(req, secrets.proxyAccessToken);
+    if (!access.ok) {
+      reply.code(401).send({ error: { message: access.message, type: 'quotawatch_proxy_error' } });
       return;
     }
     if (!account.isEnabled) {
@@ -295,7 +296,6 @@ export function createProxyHandler(deps: ProxyDeps) {
       return;
     }
 
-    const secrets = decryptJson<Record<string, string>>(account.encryptedSecretsJson);
     const rawUrl = req.raw.url || '/';
     const queryIndex = rawUrl.indexOf('?');
     const rawPath = queryIndex >= 0 ? rawUrl.slice(0, queryIndex) : rawUrl;
@@ -305,6 +305,24 @@ export function createProxyHandler(deps: ProxyDeps) {
     if (!subPath.startsWith('/')) subPath = `/${subPath}`;
     subPath = subPath || '/';
     const upstreamUrl = joinUpstreamUrl(base, `${subPath}${query}`);
+    let normalizedPath: string;
+    try {
+      normalizedPath = decodeURIComponent(new URL(subPath, 'https://path.invalid').pathname);
+      if (normalizedPath.includes('%') || normalizedPath.includes('\\')) throw new Error('Ambiguous path');
+      normalizedPath = new URL(normalizedPath, 'https://path.invalid').pathname.replace(/^\/v\d+(?:beta\d*|alpha\d*)?(?=\/)/, '');
+    } catch {
+      reply.code(400).send({ error: { message: 'Invalid proxy path', type: 'quotawatch_proxy_error' } });
+      return;
+    }
+    const configuredPaths = accountLike(account).config.proxyAllowedPaths;
+    const paths = Array.isArray(configuredPaths) ? configuredPaths : ['/chat/completions', '/responses', '/messages', '/complete', '/embeddings', '/audio', '/images', '/models'];
+    const inferencePath = paths.some((p: unknown) => typeof p === 'string' && p.startsWith('/') && (normalizedPath === p || normalizedPath.startsWith(p.replace(/\/$/, '') + '/'))) ||
+      adapter.id === 'cloudflare' && /^\/accounts\/[^/]+\/ai\/run\//.test(normalizedPath);
+    if (!inferencePath || !['GET', 'POST', 'HEAD'].includes(req.method)) {
+      reply.code(403).send({ error: { message: 'This path or method is outside the configured inference surface.', type: 'quotawatch_proxy_error' } });
+      return;
+    }
+
 
     const rawBody = Buffer.isBuffer(req.body)
       ? req.body

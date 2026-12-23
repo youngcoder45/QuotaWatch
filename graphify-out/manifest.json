@@ -276,9 +276,9 @@
     "semantic_hash": "3b869a5b0c3e32a6d333b1c0dc8ad976"
   },
   "apps/server/src/providers/registry.ts": {
-    "mtime": 1798050026.5018582,
-    "seen": 1798050054.4645116,
-    "ast_hash": "2f3e8eeac353afd913e9010495f3d7f1",
+    "mtime": 1798050179.2136009,
+    "seen": 1798050182.1818619,
+    "ast_hash": "2d076b9a6e72f1c8c00c79d6be233fe4",
     "semantic_hash": ""
   },
   "apps/server/src/providers/types.ts": {
@@ -294,9 +294,9 @@
     "semantic_hash": "8ca1a449627da940ffd451131c179242"
   },
   "apps/server/src/proxy/handler.ts": {
-    "mtime": 1798049276.976826,
-    "seen": 1798049295.2008567,
-    "ast_hash": "c6519c0e08555ea7ed677902d149c238",
+    "mtime": 1798050179.2132502,
+    "seen": 1798050182.1818674,
+    "ast_hash": "44dee64a6f6c8b1e3dbf11a98323bd59",
     "semantic_hash": ""
   },
   "apps/server/src/proxy/sse.ts": {
@@ -841,9 +841,9 @@
     "semantic_hash": ""
   },
   "apps/server/test/proxy.test.ts": {
-    "mtime": 1798049211.2266529,
-    "seen": 1798049228.7091422,
-    "ast_hash": "10205c41ca634487c20fda2146209101",
+    "mtime": 1798050179.2154858,
+    "seen": 1798050182.18193,
+    "ast_hash": "adadfa72488db2af7a968eb9cca42877",
     "semantic_hash": ""
   },
   "apps/server/src/lib/safeFetch.ts": {

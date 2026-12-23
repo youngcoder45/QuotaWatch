@@ -20,3 +20,15 @@ describe('proxy credential isolation', () => {
     expect(JSON.stringify(headers)).not.toContain('client-key');
   });
 });
+
+import { proxyAuthorized } from '../src/proxy/handler';
+it('requires scoped proxy credentials even on loopback and rejects browser access', () => {
+  const req = { ip: '127.0.0.1', headers: {} } as unknown as FastifyRequest;
+  expect(proxyAuthorized(req, 'account-one').ok).toBe(false);
+  req.headers['x-quotawatch-proxy-key'] = 'account-two';
+  expect(proxyAuthorized(req, 'account-one').ok).toBe(false);
+  req.headers['x-quotawatch-proxy-key'] = 'account-one';
+  expect(proxyAuthorized(req, 'account-one').ok).toBe(true);
+  req.headers.origin = 'https://example.test';
+  expect(proxyAuthorized(req, 'account-one').ok).toBe(false);
+});
