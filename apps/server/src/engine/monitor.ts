@@ -284,8 +284,8 @@ function computeResetForSnapshot(
 
 /** Upsert one normalized snapshot into quota_buckets. Returns the bucket id. */
 export function applySnapshot(db: Db, account: ProviderAccountRow, snap: NormalizedSnapshot, now = Date.now()): string {
-  for (const value of [snap.limit, snap.used, snap.remaining]) {
-    if (value != null && (!Number.isFinite(value) || value < 0)) throw new Error('Invalid quota observation.');
+  for (const [index, value] of [snap.limit, snap.used, snap.remaining].entries()) {
+    if (value != null && (!Number.isFinite(value) || value < 0 && !(index === 1 && snap.bucketKind === 'SPEND'))) throw new Error('Invalid quota observation.');
   }
   if (!Number.isSafeInteger(now) || now < 0) throw new Error('Invalid quota observation time.');
   const rows = db.select().from(schema.quotaBuckets).where(eq(schema.quotaBuckets.accountId, account.id)).all();
@@ -408,9 +408,10 @@ export function signalToSnapshot(signal: ParsedLimitSignal): NormalizedSnapshot 
 // Proxy bucket refresh (exact local counting)
 // ---------------------------------------------------------------------------
 
-function updateBucketRow(db: Db, row: QuotaBucketRow, patch: { used: number | null; remaining: number | null; resetAt: number | null; resetRule?: ResetRule; rawMetadata?: Record<string, any>; confidence?: string; updatedAt: number }): void {
+function updateBucketRow(db: Db, row: QuotaBucketRow, patch: { used: number | null; remaining: number | null; resetAt: number | null; resetRule?: ResetRule; rawMetadata?: Record<string, any>; confidence?: string; telemetrySource?: TelemetryMode; updatedAt: number }): void {
   db.update(schema.quotaBuckets)
     .set({
+      telemetrySource: patch.telemetrySource ?? row.telemetrySource,
       usedValue: patch.used,
       remainingValue: patch.remaining,
       resetAt: patch.resetAt,
@@ -507,7 +508,7 @@ export function refreshProxyBuckets(db: Db, onlyAccountIds?: string[], now = Dat
         };
         const remaining = used != null && limit != null ? Math.max(0, limit - used) : null;
         if (used !== bucket.usedValue || remaining !== bucket.remainingValue || JSON.stringify(newMeta) !== bucket.rawMetadataJson) {
-          updateBucketRow(db, bucket, { used, remaining, resetAt: bounds?.resetAt ?? bucket.resetAt, rawMetadata: newMeta, updatedAt: bucket.updatedAt, confidence: graphqlEmpty ? 'low' : bucket.confidence });
+          updateBucketRow(db, bucket, { used, remaining, resetAt: bounds?.resetAt ?? bucket.resetAt, rawMetadata: newMeta, updatedAt: bucket.updatedAt, confidence: graphqlEmpty ? 'low' : bucket.confidence, telemetrySource: graphqlEmpty ? 'PROXY_METER' : 'LIVE_API' });
         }
         continue;
       }

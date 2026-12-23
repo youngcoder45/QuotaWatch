@@ -16,6 +16,11 @@ it('unifies real proxy forwarding with collector observations and blocks non-inf
   const server = createServer((req, res) => {
     received.push(req.headers);
     req.resume();
+    if (req.url?.includes('/messages')) {
+      res.writeHead(401, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: { message: 'Invalid key provider-secret' } }));
+      return;
+    }
     res.writeHead(200, { 'content-type': 'application/json', 'x-request-id': 'upstream-one' });
     res.end(JSON.stringify({ model: 'gpt-4o', choices: [], usage: { prompt_tokens: 10, completion_tokens: 4 } }));
   });
@@ -49,6 +54,10 @@ it('unifies real proxy forwarding with collector observations and blocks non-inf
     const blocked = await ctx.app.inject({ method: 'POST', url: '/proxy/a/v1/organization/admin_api_keys', headers, payload: {} });
     expect(blocked.statusCode).toBe(403);
     expect(received).toHaveLength(1);
+    await ctx.app.inject({ method: 'POST', url: '/proxy/a/v1/messages', headers, payload: {} });
+    const errors = getSqlite().prepare('SELECT error_message FROM request_logs WHERE status_code = 401').all();
+    expect(JSON.stringify(errors)).not.toContain('provider-secret');
+    expect(JSON.stringify(errors)).toContain('[redacted]');
   } finally {
     await ctx.close();
     await new Promise<void>(resolve => server.close(() => resolve()));

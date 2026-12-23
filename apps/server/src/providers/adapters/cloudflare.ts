@@ -1,4 +1,4 @@
-import { num } from '../parsers/headers';
+import { num, getHeader } from '../parsers/headers';
 import { safeFetch } from '../../lib/safeFetch';
 import type { NormalizedSnapshot, ParsedLimitSignal, ProviderAdapter, UsageNumbers } from '../types';
 import { classifyGeneric } from '../parsers/errors';
@@ -50,7 +50,7 @@ const cloudflare: ProviderAdapter = {
         limit: 10000,
         unit: 'neurons',
         telemetrySource: 'LIVE_API',
-        rawMetadata: { graphqlEmptyFallback: 'max(graphql, localProxyEstimate)' },
+        rawMetadata: { graphqlEmptyFallback: 'local estimate only when provider data is unavailable' },
       }),
       preset({
         label: 'Text generation RPM (300 default)',
@@ -139,8 +139,8 @@ const cloudflare: ProviderAdapter = {
     ];
   },
   parseResponseHeaders(headers, model, _status): ParsedLimitSignal[] {
-    const limit = num(headers && typeof (headers as any).get === 'function' ? (headers as Headers).get('x-ratelimit-limit') : undefined);
-    const remaining = num(headers && typeof (headers as any).get === 'function' ? (headers as Headers).get('x-ratelimit-remaining') : undefined);
+    const limit = num(getHeader(headers, 'x-ratelimit-limit'));
+    const remaining = num(getHeader(headers, 'x-ratelimit-remaining'));
     if (limit == null && remaining == null) return [];
     return [
       {

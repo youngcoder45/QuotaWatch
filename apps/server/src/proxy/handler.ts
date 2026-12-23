@@ -442,6 +442,7 @@ export function createProxyHandler(deps: ProxyDeps) {
         releaseConcurrency();
         const log = buildLog({
           account,
+          redactValues: Object.entries(outHeaders).filter(([key]) => /authorization|api[-_]?key/i.test(key)).map(([, value]) => value.replace(/^Bearer /i, '')),
           startedAt,
           finishedAt,
           model,
@@ -636,6 +637,7 @@ export function createProxyHandler(deps: ProxyDeps) {
       const finishedAt = Date.now();
       const log = buildLog({
         account,
+        redactValues: Object.entries(outHeaders).filter(([key]) => /authorization|api[-_]?key/i.test(key)).map(([, value]) => value.replace(/^Bearer /i, '')),
         startedAt,
         finishedAt,
         model,
@@ -669,6 +671,7 @@ export function createProxyHandler(deps: ProxyDeps) {
         const finishedAt = Date.now();
         const log = buildLog({
           account,
+          redactValues: Object.entries(outHeaders).filter(([key]) => /authorization|api[-_]?key/i.test(key)).map(([, value]) => value.replace(/^Bearer /i, '')),
           startedAt,
           finishedAt,
           model,
@@ -731,6 +734,7 @@ function safeParseHeaders(
 }
 
 function buildLog(input: {
+  redactValues?: string[];
   account: ProviderAccountRow;
   startedAt: number;
   finishedAt: number;
@@ -755,6 +759,10 @@ function buildLog(input: {
   isByok: boolean;
   clientRequestId: string | null;
 }): ProxyLogRecord {
+  let safeMessage = input.errorMessage || '';
+  for (const value of [...Object.values(decryptJson<Record<string, string>>(input.account.encryptedSecretsJson)), ...(input.redactValues || [])]) {
+    if (value) safeMessage = safeMessage.replaceAll(value, '[redacted]');
+  }
   return {
     accountId: input.account.id,
     clientRequestId: input.clientRequestId,
@@ -764,7 +772,7 @@ function buildLog(input: {
     statusCode: input.statusCode,
     errorClass: input.errorClass,
     errorCode: input.errorCode,
-    errorMessage: input.errorMessage ? input.errorMessage.slice(0, 1000) : null,
+    errorMessage: safeMessage ? safeMessage.slice(0, 1000) : null,
     retryAfterSec: input.retryAfterSec ?? null,
     isRetry: input.isRetry,
     isEstimated: input.isEstimated,

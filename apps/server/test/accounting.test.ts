@@ -52,3 +52,19 @@ it('meters SDK and proxy evidence once in local quota buckets', async () => {
   refreshProxyBuckets(getDb(), [a.id], now);
   expect(getDb().select().from(schema.quotaBuckets).get()?.usedValue).toBe(1);
 });
+
+it('labels Cloudflare fallback as local evidence and accepts signed spend corrections', async () => {
+  const { applySnapshot, refreshProxyBuckets } = await import('../src/engine/monitor');
+  const now = Date.now();
+  const cf = getDb().insert(schema.providerAccounts).values({ id: 'cf', slug: 'cf', adapterId: 'cloudflare', label: 'CF', createdAt: now, updatedAt: now }).returning().get();
+  getDb().insert(schema.quotaBuckets).values({ id: 'neurons', accountId: cf.id, bucketKind: 'NEURONS', windowKind: 'fixed_daily_utc',
+    limitValue: 10000, telemetrySource: 'LIVE_API', unit: 'neurons', updatedAt: now,
+    rawMetadataJson: '{"graphqlEmpty":true,"graphqlNeurons":null}' }).run();
+  getSqlite().prepare("INSERT INTO request_logs(account_id,endpoint,status_code,neurons_est,created_at) VALUES ('cf','/ai/run/model',200,10,?)").run(now - 1);
+  refreshProxyBuckets(getDb(), [cf.id], now);
+  const bucket = getDb().select().from(schema.quotaBuckets).get();
+  expect(bucket).toMatchObject({ usedValue: 10, telemetrySource: 'PROXY_METER', confidence: 'low' });
+  const id = applySnapshot(getDb(), a, { modelPattern: '*', bucketKind: 'SPEND', windowKind: 'fixed_daily_utc', limit: null,
+    used: -0.5, remaining: null, resetAt: null, unit: 'USD', telemetrySource: 'LIVE_API', confidence: 'high' }, now);
+  expect(getSqlite().prepare('SELECT used_value FROM quota_buckets WHERE id = ?').get(id)).toEqual({ used_value: -0.5 });
+});

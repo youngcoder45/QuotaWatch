@@ -54,9 +54,9 @@
     "semantic_hash": ""
   },
   "apps/server/src/engine/monitor.ts": {
-    "mtime": 1798050734.8749578,
-    "seen": 1798050738.9537547,
-    "ast_hash": "6b2f6cbbf5c087f5dfbe473afed4d3a5",
+    "mtime": 1798051003.952654,
+    "seen": 1798051008.6975248,
+    "ast_hash": "9eb706d2107e3530af8011538482fa17",
     "semantic_hash": ""
   },
   "apps/server/src/engine/predictor.ts": {
@@ -150,9 +150,9 @@
     "semantic_hash": ""
   },
   "apps/server/src/providers/adapters/cloudflare.ts": {
-    "mtime": 1798049727.639797,
-    "seen": 1798049747.216686,
-    "ast_hash": "44c8ad56f522aa336e774e1c8a7823e8",
+    "mtime": 1798051003.9545693,
+    "seen": 1798051008.6975513,
+    "ast_hash": "ff72269a7f0725dcb26ec01272a02fb1",
     "semantic_hash": ""
   },
   "apps/server/src/providers/adapters/cohere.ts": {
@@ -294,9 +294,9 @@
     "semantic_hash": "8ca1a449627da940ffd451131c179242"
   },
   "apps/server/src/proxy/handler.ts": {
-    "mtime": 1798050318.9073596,
-    "seen": 1798050323.3241336,
-    "ast_hash": "2fb9a63d0d92982584f738be65f4f40e",
+    "mtime": 1798051003.9546537,
+    "seen": 1798051008.697579,
+    "ast_hash": "bf23199b8260e32a44030408d31a78e3",
     "semantic_hash": ""
   },
   "apps/server/src/proxy/sse.ts": {
@@ -913,9 +913,9 @@
     "semantic_hash": ""
   },
   "apps/server/test/accounting.test.ts": {
-    "mtime": 1798050697.1082966,
-    "seen": 1798050701.0863698,
-    "ast_hash": "2acc9814b45c10cc6a70562b4d839a33",
+    "mtime": 1798051033.2598789,
+    "seen": 1798051049.8506227,
+    "ast_hash": "75fe41c05dd055a496799d6ad222de54",
     "semantic_hash": ""
   },
   "apps/web/src/components/AccountingValue.tsx": {
@@ -955,9 +955,9 @@
     "semantic_hash": ""
   },
   "apps/server/test/unified-flow.test.ts": {
-    "mtime": 1798050364.9348326,
-    "seen": 1798050385.7795184,
-    "ast_hash": "7a63441f49ae2b9144e07136dd1be1d9",
+    "mtime": 1798051033.2737432,
+    "seen": 1798051049.8506677,
+    "ast_hash": "84d0f815eb3d24ebd86074167b884dfa",
     "semantic_hash": ""
   },
   "apps/web/src/components/BillingScopeSetup.tsx": {
