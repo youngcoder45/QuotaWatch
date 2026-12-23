@@ -51,6 +51,7 @@ it('meters SDK and proxy evidence once in local quota buckets', async () => {
   for (const source of ['sdk', 'proxy'] as const) ingestObservation(getSqlite(), a, { source, eventId: source, upstreamRequestId: 'same', requests: 1, occurredAt: now - 1000 });
   refreshProxyBuckets(getDb(), [a.id], now);
   expect(getDb().select().from(schema.quotaBuckets).get()?.usedValue).toBe(1);
+  expect(buildTelemetry(getDb()).summary.accounting.requestsLocal).toBe(1);
 });
 
 it('labels Cloudflare fallback as local evidence and accepts signed spend corrections', async () => {

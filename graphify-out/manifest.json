@@ -54,9 +54,9 @@
     "semantic_hash": ""
   },
   "apps/server/src/engine/monitor.ts": {
-    "mtime": 1798051003.952654,
-    "seen": 1798051008.6975248,
-    "ast_hash": "9eb706d2107e3530af8011538482fa17",
+    "mtime": 1798051158.9398322,
+    "seen": 1798051159.6470113,
+    "ast_hash": "b2e869fa820454bd8b932f5effeae1a5",
     "semantic_hash": ""
   },
   "apps/server/src/engine/predictor.ts": {
@@ -150,9 +150,9 @@
     "semantic_hash": ""
   },
   "apps/server/src/providers/adapters/cloudflare.ts": {
-    "mtime": 1798051003.9545693,
-    "seen": 1798051008.6975513,
-    "ast_hash": "ff72269a7f0725dcb26ec01272a02fb1",
+    "mtime": 1798051158.9408925,
+    "seen": 1798051159.6470587,
+    "ast_hash": "21523635d2cef008c0101c89566363c4",
     "semantic_hash": ""
   },
   "apps/server/src/providers/adapters/cohere.ts": {
@@ -487,9 +487,9 @@
     "semantic_hash": "0157486f9332e090169cd1476eecec3b"
   },
   "apps/web/src/lib/types.ts": {
-    "mtime": 1798050491.9835343,
-    "seen": 1798050497.0998821,
-    "ast_hash": "9c42a422bc074ffdaeb05decb9edf9cb",
+    "mtime": 1798051158.9403853,
+    "seen": 1798051159.6472058,
+    "ast_hash": "2bf5ec3e3a8ff0cbbee3df1fe6e466fe",
     "semantic_hash": ""
   },
   "apps/web/src/main.tsx": {
@@ -517,9 +517,9 @@
     "semantic_hash": "5ff1802e042ef99a3ffbab41ff82ba33"
   },
   "apps/web/src/pages/Overview.tsx": {
-    "mtime": 1798050491.9836771,
-    "seen": 1798050497.099894,
-    "ast_hash": "e966d473a816c1aaf67b5c5ef34e31d4",
+    "mtime": 1798051158.9406865,
+    "seen": 1798051159.6472142,
+    "ast_hash": "601b5ca01b35b0d115f95e9c7975a0ea",
     "semantic_hash": ""
   },
   "apps/web/src/pages/ProviderDetail.tsx": {
@@ -913,9 +913,9 @@
     "semantic_hash": ""
   },
   "apps/server/test/accounting.test.ts": {
-    "mtime": 1798051033.2598789,
-    "seen": 1798051049.8506227,
-    "ast_hash": "75fe41c05dd055a496799d6ad222de54",
+    "mtime": 1798051158.941034,
+    "seen": 1798051159.6471202,
+    "ast_hash": "5ec5b4f3bec0682b52f67677ff25acc9",
     "semantic_hash": ""
   },
   "apps/web/src/components/AccountingValue.tsx": {

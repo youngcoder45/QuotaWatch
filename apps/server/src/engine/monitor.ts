@@ -1383,7 +1383,7 @@ export interface TelemetrySnapshot {
     ollamaOffPeak: boolean;
     utcNow: string;
     demoAccounts: number;
-    accounting: { reportedUsd: number | null; provisionalUsd: number | null; unknownScopes: number; scopeCount: number; unverifiedScopes: number };
+    accounting: { reportedUsd: number | null; provisionalUsd: number | null; unknownScopes: number; scopeCount: number; unverifiedScopes: number; requestsReported: number | null; requestsLocal: number | null; tokensReported: number | null; tokensLocal: number | null };
   };
   priority: Array<{
     accountId: string;
@@ -1625,8 +1625,12 @@ export function buildTelemetry(db: Db): TelemetrySnapshot {
     )
     .get(now - 24 * 3600_000) as { requests: number; tokens: number; spend: number };
 
-  const uniqueScopes = new Map(accountTelemetry.filter(a => !a.demo && a.accounting && a.config.billingScope).map(a => [a.accounting!.scopeId, a.accounting!.cost]));
-  const values = [...uniqueScopes.values()];
+  const uniqueScopes = new Map(accountTelemetry.filter(a => !a.demo && a.accounting && a.config.billingScope).map(a => [a.accounting!.scopeId, a.accounting!]));
+  const values = [...uniqueScopes.values()].map(a => a.cost);
+  const tally = (metric: 'requests' | 'tokens', part: 'reported' | 'provisional'): number | null => {
+    const known = [...uniqueScopes.values()].map(a => a[metric][part]).filter((n): n is number => n != null);
+    return known.length ? known.reduce((sum, n) => sum + n, 0) : null;
+  };
   const reported = values.filter(v => v.reported != null);
   const provisional = values.filter(v => v.provisional != null);
 
@@ -1648,6 +1652,8 @@ export function buildTelemetry(db: Db): TelemetrySnapshot {
       utcNow: new Date(now).toISOString(),
       demoAccounts: accountTelemetry.filter((a) => a.demo).length,
       accounting: {
+        requestsReported: tally('requests', 'reported'), requestsLocal: tally('requests', 'provisional'),
+        tokensReported: tally('tokens', 'reported'), tokensLocal: tally('tokens', 'provisional'),
         reportedUsd: reported.length ? reported.reduce((n, v) => n + v.reported!, 0) : null,
         provisionalUsd: provisional.length ? provisional.reduce((n, v) => n + v.provisional!, 0) : null,
         unknownScopes: values.filter(v => v.coverage === 'unknown' || v.coverage === 'partial' || v.coverage === 'local_only' || v.unknownEvents > 0).length,

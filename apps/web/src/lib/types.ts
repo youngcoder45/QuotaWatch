@@ -169,7 +169,7 @@ export interface TelemetrySnapshot {
     ollamaOffPeak: boolean;
     utcNow: string;
     demoAccounts: number;
-    accounting: { reportedUsd: number | null; provisionalUsd: number | null; unknownScopes: number; scopeCount: number; unverifiedScopes: number };
+    accounting: { reportedUsd: number | null; provisionalUsd: number | null; unknownScopes: number; scopeCount: number; unverifiedScopes: number; requestsReported: number | null; requestsLocal: number | null; tokensReported: number | null; tokensLocal: number | null };
   };
   priority: PriorityItem[];
   activeAlerts: AlertEvent[];

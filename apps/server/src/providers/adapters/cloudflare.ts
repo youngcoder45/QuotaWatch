@@ -28,6 +28,7 @@ const cloudflare: ProviderAdapter = {
   docsHint:
     'Needs CLOUDFLARE_ACCOUNT_ID and a read-only API token with Account Analytics Read. Free allowance is 10,000 neurons/day, resets 00:00 UTC. If GraphQL returns an empty array [] the local proxy estimate is kept (never overwritten with 0).',
   credentialFields: [
+    { key: 'apiKey', label: 'Inference API token (optional, proxy only)', type: 'password', help: 'Separate token authorized for Workers AI inference. Analytics polling keeps its read-only token.' },
     { key: 'accountId', label: 'Cloudflare Account ID', type: 'text', required: true },
     { key: 'apiToken', label: 'Read-only API token (Account Analytics Read)', type: 'password', required: true },
   ],

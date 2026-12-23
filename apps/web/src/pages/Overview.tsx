@@ -196,9 +196,10 @@ export default function Overview() {
           </Link>
         </div>
         <div className="card p-3">
-          <div className="panel-title">24h Proxy Requests</div>
-          <div className="mono text-[20px] mt-1">{fmtCompact(summary.requests24h)}</div>
-          <div className="text-[11px] text-muted mt-0.5">tokens {fmtCompact(summary.tokens24h)}</div>
+          <div className="panel-title">Month-to-date Requests</div>
+          <div className="mono text-[20px] mt-1">{fmtCompact(summary.accounting?.requestsReported)} reported</div>
+          <div className="text-[11px] text-muted">{fmtCompact(summary.accounting?.requestsLocal)} observed locally</div>
+          <div className="text-[11px] text-muted mt-0.5">tokens: {fmtCompact(summary.accounting?.tokensReported)} reported · {fmtCompact(summary.accounting?.tokensLocal)} local</div>
         </div>
         <div className="card p-3">
           <div className="panel-title">Month-to-date Reported Spend</div>
