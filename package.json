@@ -12,7 +12,7 @@
     "dev": "concurrently -n server,web -c cyan,magenta \"npm run dev -w @quotawatch/server\" \"npm run dev -w @quotawatch/web\"",
     "build": "npm run build -w @quotawatch/server && npm run build -w @quotawatch/web",
     "typecheck": "npm run typecheck -w @quotawatch/server && npm run typecheck -w @quotawatch/web",
-    "test": "npm run test -w @quotawatch/server",
+    "test": "npm run test -w @quotawatch/server && node --test scripts/telemetry-client.test.mjs",
     "start": "npm run start -w @quotawatch/server",
     "seed:demo": "npm run seed:demo -w @quotawatch/server",
     "seed:clear-demo": "npm run seed:clear-demo -w @quotawatch/server",

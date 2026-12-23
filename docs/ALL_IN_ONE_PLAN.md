@@ -1,5 +1,14 @@
 # All-in-one dashboard plan (proxy optional)
 
+## Implementation status — 2026-12-24
+
+The durable observation ledger, scoped collector ingestion, report reconciliation,
+direct cost history, direct-first setup and coverage-aware dashboard are implemented.
+See [UNIFIED_TRACKING.md](UNIFIED_TRACKING.md) for actual coverage and deployment gates.
+The phases below preserve the original roadmap; live provider reconciliation and
+deployment acceptance remain unverified. Delayed reports are partial, not final invoices.
+Global totals require explicitly linked billing identities.
+
 ## Goal
 
 One screen shows every AI provider you use, their limits and spend, and which limit you will hit first. QuotaWatch reads provider usage **directly** with your API keys. You do not need to route traffic through the QuotaWatch proxy.
@@ -21,7 +30,7 @@ The rate-limit windows (RPM, TPM, RPD) are visible only in response headers or t
 | --- | --- | --- |
 | OpenRouter | Key poll `/api/v1/key`; management key `/api/v1/credits` (exists) | Live balance, key limit and usage |
 | OpenAI | Admin key poll org usage + costs (exists) | Live org spend/usage. Per-key RPM/TPM are manual. |
-| Cloudflare Workers AI | Account ID + token GraphQL analytics (exists) | Live neurons/day and spend |
+| Cloudflare Workers AI | Account ID + token GraphQL analytics (exists) | Reported neurons/day; spend remains unknown without a cost source |
 | OpenCode | Usage endpoint poll (exists, set in account config) | Live 5h/weekly/monthly percentages |
 | Z.ai | Coding-plan monitor poll (exists, unofficial/best-effort) | Live plan quota where the endpoint answers |
 | Antigravity | Local read-only connector `scripts/antigravity-sync.mjs` (exists) | Live percentages from local snapshot |

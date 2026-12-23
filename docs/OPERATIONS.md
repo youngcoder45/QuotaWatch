@@ -61,6 +61,11 @@ curl http://127.0.0.1:4100/api/health
 
 Optional admin keys (`OPENAI_ADMIN_KEY`, `KIMI_ADMIN_KEY`, `OPENROUTER_MANAGEMENT_KEY`) are read from `.env` if present. Each adapter also takes a read-only key in the UI.
 
+Proxy clients, including localhost, require an account proxy token or
+QUOTAWATCH_PROXY_TOKEN. The development-only QUOTAWATCH_ALLOW_LOCAL_PROXY opt-in is
+off by default. SDK/CLI collectors instead use revocable account-scoped collector tokens.
+See [UNIFIED_TRACKING.md](UNIFIED_TRACKING.md).
+
 ## Backup and restore
 
 Back up these two items together:
@@ -92,7 +97,7 @@ You can also use **Settings → Export / Import Config**:
 | Proxy returns 404 | The `<slug>` is wrong. Copy the base from the Provider Detail page. |
 | Poll errors after a key change | Use **Test Connection** on Provider Detail. Check `poller.lastError`. Stored key may be for the wrong region or key type. |
 | Z.ai quota poller fails | It is best-effort and unofficial. Confirm the Coding Plan key and base URL. The dashboard keeps working. |
-| Cloudflare bucket shows `GRAPHQL_EMPTY_OR_DELAYED` | GraphQL returned an empty array. QuotaWatch keeps the larger of the GraphQL value and the local proxy estimate. |
+| Cloudflare bucket shows `GRAPHQL_EMPTY_OR_DELAYED` | GraphQL returned an empty array. Provider and local estimates are kept separate; the local estimate is a low-confidence fallback only when provider data is unavailable. |
 | Port 4100 in use | Find the process: `ss -ltnp \| grep 4100`. Stop it or set `PORT` in `.env`. |
 | Login locked | 10 failed logins in 5 minutes block the IP for the rest of the window. Restarting the server clears the in-memory counter. |
 
@@ -102,5 +107,5 @@ You can also use **Settings → Export / Import Config**:
 - Remove `QUOTAWATCH_DEV_BYPASS` or set it to `false`.
 - Create an owner password.
 - Put the server behind HTTPS and set `QUOTAWATCH_COOKIE_SECURE=true`.
-- Do not publish the proxy to the internet. It has no session check. See [AUDIT.md](AUDIT.md).
+- Do not publish the proxy to the internet. It uses separate inference credentials rather than owner sessions. See [AUDIT.md](AUDIT.md).
 - Keep the default `HOST=127.0.0.1` unless you use a reverse proxy in front.

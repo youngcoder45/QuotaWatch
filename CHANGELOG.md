@@ -7,6 +7,18 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Unified tracking — 2026-12-24
+
+- Added durable scoped usage observations, report revisions, late attempt-ID deduplication,
+  collector token expiry/revocation, SDK response observation and replayable CLI import.
+- Added month-to-date provider cost history and separate reported/provisional/unknown UI.
+- Added billing-scope linking, shared-scope global deduplication, manual-only setup and
+  SDK-aware local quota meters. Unverified identities are excluded from global sums.
+- Hardened proxy authentication, inference paths, browser access and outbound destinations.
+- Removed credential forwarding/logging and rejected stale connector snapshots.
+- Added migration, accounting, collector, transport and forwarding integration coverage.
+
+
 ### Added
 
 - Overview "All Providers" table: one row per provider with tightest limit, % used, ETA, reset time, 24h spend, data source and a "No live data" warning.

@@ -45,3 +45,19 @@ Before you expose QuotaWatch beyond localhost, read the hardening checklist in [
 2. Change the owner password and sign out sessions.
 3. If `QUOTAWATCH_MASTER_KEY` leaked, generate a new 64 hex char key and re-enter stored provider keys. Old encrypted values become unreadable.
 4. Check request logs, exports and backups for copies.
+
+
+## Proxy and collector boundaries
+
+Proxy inference requires a per-account access token, or the server proxy token if
+no account token is configured. Loopback is not exempt unless explicitly opted in
+with QUOTAWATCH_ALLOW_LOCAL_PROXY. Browser proxy requests and default administrative
+paths are rejected. QuotaWatch control headers are stripped before forwarding.
+
+Collector credentials are separate, account-bound, hashed at rest, expiring and
+revocable. They accept usage evidence but cannot read the dashboard or invoke
+inference. Collectors are trusted telemetry writers: fabricated usage from a
+compromised collector cannot be distinguished from truthful instrumentation.
+Provider reports and local estimates retain separate provenance.
+
+See [UNIFIED_TRACKING.md](docs/UNIFIED_TRACKING.md) for setup and coverage limits.

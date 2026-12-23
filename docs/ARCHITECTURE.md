@@ -25,6 +25,19 @@ Alerts (alerts/dispatcher.ts)             email, webhook, browser queue
 SQLite (db/schema.ts)                     WAL mode, Drizzle ORM
 ```
 
+## Durable accounting
+
+The accounting ledger is independent of proxy-log retention. See
+[UNIFIED_TRACKING.md](UNIFIED_TRACKING.md) for contracts and setup. SQL accounting tables
+are defined in db/telemetrySchema.ts and upgraded by db/migrate.ts; existing application
+tables also have Drizzle mappings in db/schema.ts.
+
+Proxy, SDK and CLI observations join by physical-attempt/provider IDs within an explicit
+billing scope. Provider reports retain time intervals and revisions. Reconciliation
+replaces covered observations rather than adding them. Partial reports and local
+estimates remain separately labeled. Source sync health survives process restarts.
+Unverified billing identities are excluded from cross-account totals.
+
 ## Telemetry modes
 
 Each bucket carries a `telemetrySource` value. The UI shows it as a badge.
@@ -32,7 +45,7 @@ Each bucket carries a `telemetrySource` value. The UI shows it as a badge.
 | Mode | Meaning |
 | --- | --- |
 | `LIVE_API` | The server polls a balance, usage or quota endpoint. |
-| `LIVE_HEADER` | The value comes from response headers seen by the proxy. |
+| `LIVE_HEADER` | The value comes from response headers seen by the proxy or a collector. |
 | `PROXY_METER` | The proxy counts local requests or tokens and compares them with a ceiling. |
 | `LOCAL_DAEMON` | A read-only local connector sent the value (Antigravity only). |
 | `MANUAL` | The user entered the value, or the value is informational. |
@@ -42,11 +55,11 @@ Local Ollama is not tracked. Only Ollama Cloud is tracked.
 ## Request flow through the proxy
 
 1. Client calls `http://127.0.0.1:4100/proxy/<slug>/v1/...`.
-2. The handler matches the account by `slug`, injects the stored key if one exists, and forwards the request.
+2. An account/server proxy token authorizes inference access. Browser requests and administrative paths are rejected. The handler matches the account by `slug`, injects the stored key if one exists, and forwards the request.
 3. The upstream status and headers go to the client. Rate-limit headers are parsed by the adapter and applied to buckets as `LIVE_HEADER` values.
 4. For `text/event-stream` responses, each chunk goes to the client at once. A side parser collects usage from OpenAI, Anthropic or Kilo SSE events.
 5. If the client disconnects before final usage, the handler estimates tokens as `chars / 4` and sets `is_estimated`.
-6. When the response ends, the handler writes a `request_logs` row, releases the in-flight counter, updates proxy buckets, runs alert evaluation and sends an SSE `request` event.
+6. When the response ends, the handler records durable accounting evidence and writes a `request_logs` row, releases the in-flight counter, updates proxy buckets, runs alert evaluation and sends an SSE `request` event.
 
 See [proxy handler](../apps/server/src/proxy/handler.ts) for the exact rules.
 
@@ -69,6 +82,11 @@ See [proxy handler](../apps/server/src/proxy/handler.ts) for the exact rules.
 
 | Table | Role |
 | --- | --- |
+| billing_scopes / account_scopes | Provider billing identity and credential links. |
+| telemetry_observations | Idempotent local usage, attempt aliases, nullable costs. |
+| provider_reports | Provider totals, intervals, completeness and revisions. |
+| collector_tokens | Account-bound hashed credentials, expiry and revocation. |
+| telemetry_sync | Durable per-stream sync status and cursor. |
 | `users` | Local owner account: username, scrypt hash. |
 | `settings` | Key/value JSON for settings, including encrypted app secrets. |
 | `provider_accounts` | Provider instance: adapter, slug, base URL, region, tier, key type, project group, poll interval, config JSON, encrypted secrets JSON, demo flag. |
@@ -80,7 +98,9 @@ See [proxy handler](../apps/server/src/proxy/handler.ts) for the exact rules.
 
 ## API summary
 
-All routes except `/api/health`, `/api/auth/*` and `/api/ingest/antigravity` need a valid session or loopback bypass. `/proxy/*` does not use the dashboard session.
+Dashboard routes require owner authentication or explicit local dev bypass. Collector ingestion uses its own account-bound token.
+
+All routes except `/api/health`, `/api/auth/*`, `/api/ingest/events` and `/api/ingest/antigravity` need a valid session or loopback bypass. `/proxy/*` does not use the dashboard session.
 
 - Auth: `GET /api/auth/status`, `POST /api/auth/setup`, `POST /api/auth/login`, `POST /api/auth/logout`, `POST /api/auth/password`.
 - Telemetry: `GET /api/telemetry`, `GET /api/stream`, `POST /api/telemetry/refresh`.
@@ -88,6 +108,10 @@ All routes except `/api/health`, `/api/auth/*` and `/api/ingest/antigravity` nee
 - Alerts: `GET /api/alerts/events`, `POST /api/alerts/events/:id/{ack,silence,resolve}`, `GET/POST /api/alerts/rules`, `PATCH/DELETE /api/alerts/rules/:id`, `POST /api/alerts/test`.
 - Logs: `GET /api/logs`, `GET /api/logs/:id`, `GET /api/logs/export?format=csv|json`.
 - Settings: `GET/PATCH /api/settings`, `POST /api/settings/demo`, `GET/POST /api/config/export`, `POST /api/config/import`.
+
+- Accounting: GET /api/accounts/:id/accounting?from=<ms>&to=<ms>.
+- Collectors: POST /api/accounts/:id/collector-tokens; DELETE /api/accounts/:id/collector-tokens/:tokenId; POST /api/ingest/events.
+- Identity merge: POST /api/accounts/:id/billing-scope.
 
 ## Frontend
 

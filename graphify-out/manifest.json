@@ -571,9 +571,9 @@
     "semantic_hash": "d6f6d9f12b3ebe79e106e6b5e07ed0c7"
   },
   "package.json": {
-    "mtime": 1797960333.4621813,
-    "seen": 1797960470.0877697,
-    "ast_hash": "00e39b9dd225ef4d369556fdcba4b6df",
+    "mtime": 1798050880.948597,
+    "seen": 1798050883.8728926,
+    "ast_hash": "b3911be5477a35aa18dacfe837ef8055",
     "semantic_hash": ""
   },
   "scripts/antigravity-sync.mjs": {
@@ -595,15 +595,15 @@
     "semantic_hash": ""
   },
   "CHANGELOG.md": {
-    "mtime": 1797960448.5870066,
-    "seen": 1797960470.0877774,
-    "ast_hash": "150e36b389cea9d1a72ce144a4826ceb",
+    "mtime": 1798050880.9513748,
+    "seen": 1798050883.872905,
+    "ast_hash": "84cfeced8921ba40a8dc6f4933571641",
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1797963853.9344795,
-    "seen": 1798049207.6068454,
-    "ast_hash": "3af11cd7c0c5a795868718bc84f5cd8b",
+    "mtime": 1798050880.9502437,
+    "seen": 1798050883.872908,
+    "ast_hash": "b375221790c34a8dc139a12cf9aba28f",
     "semantic_hash": ""
   },
   "apps/web/index.html": {
@@ -613,15 +613,15 @@
     "semantic_hash": ""
   },
   "docs/ALL_IN_ONE_PLAN.md": {
-    "mtime": 1797959897.870134,
-    "seen": 1797959904.838064,
-    "ast_hash": "63d4369b1defd2ba254526dd76e4e698",
+    "mtime": 1798050880.9512236,
+    "seen": 1798050883.8729131,
+    "ast_hash": "8a93837b282ca873a89699b939beec0d",
     "semantic_hash": ""
   },
   "docs/ARCHITECTURE.md": {
-    "mtime": 1797938067.075847,
-    "seen": 1797958863.7392383,
-    "ast_hash": "a33a62c5edd75aed10145a60a9e16e11",
+    "mtime": 1798050904.5160918,
+    "seen": 1798050932.7263095,
+    "ast_hash": "68031ee4474daa7c3cd3c45a99516462",
     "semantic_hash": ""
   },
   "docs/AUDIT.md": {
@@ -631,9 +631,9 @@
     "semantic_hash": ""
   },
   "docs/OPERATIONS.md": {
-    "mtime": 1797938067.084847,
-    "seen": 1797958863.7392445,
-    "ast_hash": "6c02bea4db0b2b256687218953835526",
+    "mtime": 1798050880.951054,
+    "seen": 1798050883.8729172,
+    "ast_hash": "0c9661900ef8db991589bdb206e77068",
     "semantic_hash": ""
   },
   "docs/README.md": {
@@ -649,9 +649,9 @@
     "semantic_hash": ""
   },
   "docs/TESTING.md": {
-    "mtime": 1797959705.6348143,
-    "seen": 1797959714.121417,
-    "ast_hash": "5489ee69c11e871855bc84e6d8b3ec16",
+    "mtime": 1798050931.7001567,
+    "seen": 1798050932.7263157,
+    "ast_hash": "f558cbcd0368152dea35b07a8f3a7fab",
     "semantic_hash": ""
   },
   "apps/server/test/fixtures/cloudflare-errors.json": {
@@ -793,9 +793,9 @@
     "semantic_hash": ""
   },
   "SECURITY.md": {
-    "mtime": 1797960382.7675347,
-    "seen": 1797960470.0877817,
-    "ast_hash": "3eb7c17879792c9d9e1a198d9d737352",
+    "mtime": 1798050931.7003446,
+    "seen": 1798050932.726306,
+    "ast_hash": "e780a968b5d667b96894a9a045f5bead",
     "semantic_hash": ""
   },
   "docs/PROVIDERS.md": {

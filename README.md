@@ -7,8 +7,8 @@
 
 One dashboard for all your AI providers. QuotaWatch reads provider usage, balance and cost APIs **directly with your keys** (the proxy is optional), predicts which limit you will hit first, and sends browser, email and webhook alerts before you get blocked.
 
-- **Direct first:** OpenRouter, OpenAI admin, Anthropic admin, Cloudflare Workers AI, OpenCode, Z.ai, DeepSeek, Kimi and Antigravity poll live without proxy traffic. See [docs/PROVIDERS.md](docs/PROVIDERS.md) for the full matrix.
-- **All providers on one screen:** Overview shows one row per provider with its tightest limit, % used, ETA to limit, reset time, 24h spend, data source and an honest "No live data" warning when a provider has no source yet.
+- **Direct first:** configured provider pollers read reports or balances without proxy traffic. Antigravity uses an opt-in cached snapshot connector. See [docs/PROVIDERS.md](docs/PROVIDERS.md) for the full matrix.
+- **All providers on one screen:** Overview shows one row per provider with its tightest limit, % used, ETA to limit, reset time, month-to-date reported spend, local estimates, balances, data source and an honest "No live data" warning when a provider has no source yet.
 - **Optional logging proxy:** Route SDK traffic through `/proxy/<slug>/...` only if you want exact request logs, SSE token counting and response-header rate limits for providers with no usage API.
 
 - **Stack:** TypeScript, Fastify, Drizzle ORM + SQLite (`better-sqlite3`, WAL), React 19 + Vite + Tailwind CSS v4, SSE at `/api/stream`.
@@ -17,6 +17,14 @@ One dashboard for all your AI providers. QuotaWatch reads provider usage, balanc
 - **Telemetry honesty:** each bucket shows its source: `LIVE_API`, `LIVE_HEADER`, `PROXY_METER`, `LOCAL_DAEMON` or `MANUAL`.
 
 > **Local Ollama is intentionally excluded.** QuotaWatch tracks **Ollama Cloud** only. Local Ollama (`http://localhost:11434`) runs on your hardware and has no rate-limited quota.
+
+## Unified tracking setup
+
+See [UNIFIED_TRACKING.md](docs/UNIFIED_TRACKING.md) for billing-scope linking, SDK telemetry,
+durable CLI import, collector-token creation and accounting coverage. Global sums exclude
+unverified billing identities. Reported spend and local estimates remain separate when
+reporting delays make overlap uncertain. The optional proxy now requires an account
+access token or server token on loopback too.
 
 ## Documentation
 
@@ -106,7 +114,7 @@ npm run check:secrets
 
 `npm run check:secrets` scans tracked files for provider keys, tokens and private key blocks. CI runs it on every push and pull request.
 
-`npm test` runs Vitest (10 files, 95 tests) covering duration/header parsers, reset windows (including PT DST and Monday 00:00 UTC), SSE tee parsing, DeepSeek keep-alive handling, error classification, burn-rate prediction, alerts, the crypto vault, and fixture-based poller tests for OpenRouter, OpenAI admin, Cloudflare, OpenCode and Z.ai.
+`npm test` runs the server and Node collector suites covering duration/header parsers, reset windows (including PT DST and Monday 00:00 UTC), SSE tee parsing, DeepSeek keep-alive handling, error classification, burn-rate prediction, alerts, the crypto vault, and fixture-based poller tests for OpenRouter, OpenAI admin, Cloudflare, OpenCode and Z.ai.
 
 ---
 

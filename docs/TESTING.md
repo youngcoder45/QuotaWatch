@@ -4,16 +4,20 @@
 
 ```bash
 npm run typecheck      # server tsc + web tsc
-npm test               # Vitest (server workspace)
+npm test               # Server Vitest + Node collector tests
 npm run build          # server tsup + web vite build
 ```
 
-Last verified run: 2026-12-22.
+Last verified run: 2026-12-24.
 
-- Server typecheck: exit 0.
-- Web typecheck: exit 0.
-- Vitest: 10 files, 95 tests passed.
-- Build: exit 0.
+- Server and web typecheck: exit 0.
+- Server suite: 21 files, 129 tests passed.
+- Node collector suite: 2 tests passed.
+- Production build: exit 0.
+- Secret scan: exit 0.
+
+The transport and unified-flow integration tests open temporary loopback HTTP
+servers. Run them in an environment permitting local test listeners.
 
 ## What the tests cover
 
@@ -30,12 +34,20 @@ Last verified run: 2026-12-22.
 | `test/pollers.test.ts` | Fixture-based poll tests (`test/fixtures/`) for OpenRouter key/credits, OpenAI admin usage/cost pagination and UTC-day filter, Cloudflare GraphQL query and errors, OpenCode usage/export endpoints, and Z.ai `rawType`/`usage`/`remaining` quota entries and error envelope. |
 | `test/crypto.test.ts` | AES-256-GCM encrypt/decrypt, tamper detection, scrypt hash and verify, session sign and verify. |
 
+Additional accounting coverage:
+
+- Migration upgrade/idempotency, scoped identity and durable proxy-log backfill.
+- Idempotent collector batches, rollback, credential isolation and revocation.
+- Proxy/SDK deduplication, physical-attempt aliases, retries, report corrections,
+  partial coverage, unknown cost, shared scopes and local quota metering.
+- Actual local upstream forwarding, restricted admin paths and credential stripping.
+- Outbound redirects, mapped IPv6 destinations and rebinding-resistant local trust.
+- Node collector spool retention, acknowledged replay and streamed usage capture.
+
 ## What the tests do not cover
 
-- HTTP route handlers end to end (Fastify `inject` tests).
-- The proxy handler against a mock upstream server (streaming, 400 retry after `stream_options`, disconnect cleanup).
+- All proxy failure/abort variants beyond the covered forwarding and streaming transport fixtures.
 - The poller schedule and backoff.
-- The database migration on an existing database.
 - Email, Resend and webhook delivery.
 - Antigravity connector script.
 - Frontend components, pages and user flows.
