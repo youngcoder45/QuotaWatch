@@ -367,3 +367,15 @@ it('rejects OpenAI truncated pagination and records scoped interval reports', as
   expect(urls.every(url => url.includes('project_ids=proj_A'))).toBe(true);
   expect(snaps.find(s => s.bucketKind === 'SPEND')?.reports?.[0]).toMatchObject({ metric: 'cost', unit: 'USD', complete: false });
 });
+
+it('paginates Anthropic usage and preserves decimal-cent cost reports', async () => {
+  const { default: anthropic } = await import('../src/providers/adapters/anthropic');
+  const fake: typeof fetch = async input => {
+    const url = String(input);
+    if (url.includes('cost_report')) return jsonResponse({ data: [{ starting_at: '2026-12-22T00:00:00Z', ending_at: '2026-12-23T00:00:00Z', results: [{ amount: '125.5', currency: 'USD' }] }], has_more: false });
+    return jsonResponse({ data: [{ starting_at: '2026-12-22T00:00:00Z', ending_at: '2026-12-22T01:00:00Z', results: [{ input_tokens: 10, output_tokens: 5 }] }], has_more: !url.includes('page=next'), next_page: 'next' });
+  };
+  const snaps = await anthropic.poll(account({ adapter_id: 'anthropic' }), { adminKey: 'k' }, { now: NOW, fetchImpl: fake });
+  expect(snaps[0].used).toBe(30);
+  expect(snaps.find(s => s.bucketKind === 'SPEND')?.used).toBe(1.255);
+});

@@ -59,29 +59,32 @@ const anthropic: ProviderAdapter = {
     const adminKey = secrets.adminKey?.trim();
     if (!adminKey) return [];
     const now = opts.now ?? Date.now();
-    const startIso = new Date(now - 24 * 3600_000).toISOString();
-    const url = `https://api.anthropic.com/v1/organizations/usage_report/messages?starting_at=${encodeURIComponent(
-      startIso,
-    )}&bucket_width=1h&limit=24`;
-    const res = await fetchJson(
-      url,
-      {
-        headers: {
-          'x-api-key': adminKey,
-          'anthropic-version': '2023-06-01',
-        },
-      },
-      opts,
-    );
-    if (res.status === 404) return [];
-    if (!res.ok) throw new Error(`Anthropic admin usage ${res.status}: ${res.text.slice(0, 300)}`);
-
+    const dayStart = Math.floor(now / 86_400_000) * 86_400_000;
+    const monthStart = Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth(), 1);
+    async function pages(path: string, start: number, width: string) {
+      const buckets: any[] = [];
+      let page = '';
+      for (let i = 0; i < 100; i++) {
+        const url = 'https://api.anthropic.com/v1/organizations/' + path +
+          '?starting_at=' + encodeURIComponent(new Date(start).toISOString()) +
+          '&ending_at=' + encodeURIComponent(new Date(now).toISOString()) +
+          '&bucket_width=' + width + '&limit=31' + (page ? '&page=' + encodeURIComponent(page) : '');
+        const res = await fetchJson(url, { headers: { 'x-api-key': adminKey!, 'anthropic-version': '2023-06-01' } }, opts);
+        if (!res.ok) throw new Error('Anthropic admin report HTTP ' + res.status);
+        if (!Array.isArray(res.json?.data)) throw new Error('Anthropic malformed report');
+        buckets.push(...res.json.data);
+        if (!res.json.has_more) return buckets;
+        if (!res.json.next_page || res.json.next_page === page) throw new Error('Anthropic invalid pagination');
+        page = String(res.json.next_page);
+      }
+      throw new Error('Anthropic pagination limit exceeded');
+    }
+    const usageBuckets = await pages('usage_report/messages', dayStart, '1h');
     let inputTokens = 0;
     let outputTokens = 0;
     let cacheRead = 0;
     let cacheWrite = 0;
-    const dayStart = Math.floor(now / 86_400_000) * 86_400_000;
-    for (const bucket of res.json?.data ?? []) {
+    for (const bucket of usageBuckets) {
       const bucketStart = Date.parse(bucket?.starting_at || '') || 0;
       for (const row of bucket?.results ?? []) {
         if (bucketStart && bucketStart < dayStart) continue;
@@ -101,6 +104,14 @@ const anthropic: ProviderAdapter = {
         unit: 'tokens',
         telemetrySource: 'LIVE_API',
         confidence: 'high',
+        reports: usageBuckets.flatMap(bucket => {
+          const startAt = Date.parse(bucket.starting_at);
+          const endAt = Math.min(Date.parse(bucket.ending_at), now);
+          if (!Number.isFinite(startAt) || !Number.isFinite(endAt) || endAt <= startAt) throw new Error('Anthropic invalid bucket interval');
+          return [{ stream: 'anthropic.messages', metric: 'tokens' as const, unit: 'tokens', startAt, endAt,
+            value: (bucket.results || []).reduce((n: number, r: any) => n + Number(r.uncached_input_tokens ?? r.input_tokens ?? 0) + Number(r.output_tokens || 0) + Number(r.cache_read_input_tokens || 0) + Number(r.cache_creation_input_tokens || 0), 0),
+            observedAt: now, complete: false, revision: String(now) }];
+        }),
         rawMetadata: {
           source: 'usage_report/messages',
           inputTokens,
@@ -110,6 +121,24 @@ const anthropic: ProviderAdapter = {
         },
       }),
     ];
+    // Independent cost stream: keep usage even if this credential cannot read costs.
+    try {
+      const costs = await pages('cost_report', monthStart, '1d');
+      const reports = costs.map(bucket => {
+        const startAt = Date.parse(bucket.starting_at);
+        const endAt = Math.min(Date.parse(bucket.ending_at), now);
+        if ((bucket.results || []).some((r: any) => String(r.currency || 'USD').toUpperCase() !== 'USD')) throw new Error('Unsupported cost currency');
+        return { stream: 'anthropic.costs', metric: 'cost' as const, unit: 'USD', startAt, endAt,
+          // Legacy cost_report amounts are decimal cents.
+          value: (bucket.results || []).reduce((n: number, r: any) => n + Number(r.amount || 0) / 100, 0),
+          observedAt: now, complete: false, revision: String(now) };
+      });
+      out.push(snapshot({ modelPattern: '*', bucketKind: 'SPEND', windowKind: 'fixed_daily_utc', unit: 'USD',
+        used: reports.filter(r => r.startAt >= dayStart).reduce((n, r) => n + r.value, 0),
+        telemetrySource: 'LIVE_API', reports, rawMetadata: { source: 'cost_report', reportingLag: true } }));
+    } catch {
+      out[0].rawMetadata = { ...out[0].rawMetadata, costStatus: 'unavailable' };
+    }
     return out;
   },
   parseResponseHeaders(headers, _model, _status): ParsedLimitSignal[] {
