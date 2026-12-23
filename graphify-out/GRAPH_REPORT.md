@@ -1,17 +1,17 @@
-# Graph Report - quotawatch  (2026-12-23)
+# Graph Report - quotawatch  (2026-12-24)
 
 ## Corpus Check
-- 146 files · ~102,790 words
+- 146 files · ~102,857 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 7 file(s) not represented in the graph (top: (none) 5, .example 1, .tsbuildinfo 1)
 
 ## Summary
-- 1144 nodes · 3087 edges · 39 communities (35 shown, 4 thin omitted)
+- 1144 nodes · 3086 edges · 39 communities (35 shown, 4 thin omitted)
 - Extraction: 99% EXTRACTED · 1% INFERRED · 0% AMBIGUOUS · INFERRED: 16 edges (avg confidence: 0.83)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `6f48ec9d`
+- Built from commit: `41b3dee8`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -70,14 +70,14 @@
 ## Surprising Connections (you probably didn't know these)
 - `TestContext` --references--> `Db`  [EXTRACTED]
   apps/server/test/helpers.ts → apps/server/src/db/index.ts
-- `addRule()` --calls--> `post()`  [EXTRACTED]
-  apps/web/src/pages/Alerts.tsx → apps/web/src/lib/api.ts
-- `eventAction()` --calls--> `post()`  [EXTRACTED]
-  apps/web/src/pages/Alerts.tsx → apps/web/src/lib/api.ts
+- `getDbForTests()` --calls--> `getDb()`  [EXTRACTED]
+  apps/server/test/helpers.ts → apps/server/src/db/index.ts
 - `changePassword()` --calls--> `post()`  [EXTRACTED]
   apps/web/src/pages/Settings.tsx → apps/web/src/lib/api.ts
 - `setupOwner()` --calls--> `post()`  [EXTRACTED]
   apps/web/src/pages/Settings.tsx → apps/web/src/lib/api.ts
+- `addRule()` --calls--> `post()`  [EXTRACTED]
+  apps/web/src/pages/Alerts.tsx → apps/web/src/lib/api.ts
 
 ## Import Cycles
 - None detected.
@@ -233,16 +233,16 @@ Nodes (4): secret-scan, name, runs-on, timeout-minutes
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `jobs` connect `ci.yml` to `checks`, `docker`, `secret-scan`?**
-  _High betweenness centrality (0.034) - this node is a cross-community bridge._
+  _High betweenness centrality (0.027) - this node is a cross-community bridge._
 - **Are the 3 inferred relationships involving `createProxyHandler()` (e.g. with `.feed()` and `.finish()`) actually correct?**
   _`createProxyHandler()` has 3 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `RFC-3339` to the rest of the system?**
   _1 weakly-connected nodes found - possible missing edges._
 - **Should `registry.ts` be split into smaller, more focused modules?**
   _Cohesion score 0.0630967741935484 - nodes in this community are weakly interconnected._
-- **Why does `drizzle-orm` connect `routes/settings.ts` to `accounts.ts`, `server/package.json`, `monitor.ts`, `src/index.ts`?**
-  _High betweenness centrality (0.017) - this node is a cross-community bridge._
+- **Why does `ConcurrencyTracker` connect `ConcurrencyTracker` to `handler.ts`?**
+  _High betweenness centrality (0.016) - this node is a cross-community bridge._
 - **Should `handler.ts` be split into smaller, more focused modules?**
   _Cohesion score 0.06874669487043893 - nodes in this community are weakly interconnected._
-- **Why does `checks` connect `checks` to `ci.yml`, `steps`?**
-  _High betweenness centrality (0.014) - this node is a cross-community bridge._
+- **Why does `vitest` connect `src/index.ts` to `registry.ts`, `handler.ts`, `accounts.ts`, `server/package.json`, `monitor.ts`, `routes/settings.ts`, `migrate.ts`?**
+  _High betweenness centrality (0.015) - this node is a cross-community bridge._

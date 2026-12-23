@@ -54,7 +54,7 @@ export function ingestReport(sqlite: Database.Database, account: ProviderAccount
   const units = { requests: 'requests', tokens: 'tokens', cost: 'USD' };
   if (!(report.metric in units) || report.unit !== units[report.metric]) throw new Error('Unsupported report metric/unit.');
   if (![report.startAt, report.endAt, report.observedAt].every(Number.isSafeInteger) || report.startAt < 0 || report.endAt <= report.startAt || report.observedAt < report.startAt) throw new Error('Invalid report interval.');
-  if (amount(report.value) == null || typeof report.complete !== 'boolean') throw new Error('Invalid report value/completeness.');
+  if (!Number.isFinite(report.value) || Math.abs(report.value) > Number.MAX_SAFE_INTEGER || (report.metric !== 'cost' && report.value < 0) || typeof report.complete !== 'boolean') throw new Error('Invalid report value/completeness.');
   sqlite.prepare(`INSERT OR IGNORE INTO provider_reports
     (scope_id, stream, metric, unit, start_at, end_at, value, observed_at, complete, revision)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(ensureScope(sqlite, account), report.stream, report.metric, report.unit,

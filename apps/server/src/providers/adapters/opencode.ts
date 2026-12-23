@@ -181,6 +181,7 @@ const opencode: ProviderAdapter = {
         const rows: any[] = Array.isArray(res.json) ? res.json : Array.isArray(res.json?.data) ? res.json.data : [];
         const dayStart = utcDayStart(now);
         let cost = 0;
+        const dailyCosts = new Map<number, number>();
         for (const row of rows) {
           const rawTs = row?.timestamp ?? row?.created_at ?? row?.time;
           const numTs = firstNumber(rawTs);
@@ -192,8 +193,11 @@ const opencode: ProviderAdapter = {
               : typeof rawTs === 'string'
                 ? parseResetTime(rawTs, now)
                 : null;
-          if (tsMs != null && tsMs < dayStart) continue;
-          cost += firstNumber(row?.cost, row?.cost_usd, row?.spend) ?? 0;
+          const value = firstNumber(row?.cost, row?.cost_usd, row?.spend);
+          if (tsMs == null || tsMs > now || value == null) continue;
+          const day = utcDayStart(tsMs);
+          dailyCosts.set(day, (dailyCosts.get(day) || 0) + value);
+          if (tsMs >= dayStart) cost += value;
         }
         if (rows.length > 0) {
           out.push(
@@ -207,6 +211,10 @@ const opencode: ProviderAdapter = {
               telemetrySource: 'LIVE_API',
               confidence: 'medium',
               rawMetadata: { source: 'usage export', rows: rows.length },
+              reports: [...dailyCosts].map(([startAt, value]) => ({
+                stream: 'opencode.export', metric: 'cost' as const, unit: 'USD', startAt, endAt: Math.min(startAt + 86_400_000, now),
+                value, observedAt: now, complete: false, revision: String(now),
+              })).filter(r => r.endAt > r.startAt),
             }),
           );
         }

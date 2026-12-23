@@ -228,9 +228,9 @@
     "semantic_hash": ""
   },
   "apps/server/src/providers/adapters/opencode.ts": {
-    "mtime": 1797959552.240778,
-    "seen": 1797959714.1212385,
-    "ast_hash": "302ad6369e4e1fca0cf889f25ebd3c1a",
+    "mtime": 1798050615.5947134,
+    "seen": 1798050618.2514384,
+    "ast_hash": "04b722a97493054ef2c31ac862b2cd11",
     "semantic_hash": ""
   },
   "apps/server/src/providers/adapters/openrouter.ts": {
@@ -871,9 +871,9 @@
     "semantic_hash": ""
   },
   "apps/server/src/telemetry/ingest.ts": {
-    "mtime": 1798050245.1985729,
-    "seen": 1798050245.5991137,
-    "ast_hash": "d998b98e4b01b77f35c98a75e0bb0354",
+    "mtime": 1798050615.5949798,
+    "seen": 1798050618.2514622,
+    "ast_hash": "c117d3a28aa40f1a2857721e4c09b6da",
     "semantic_hash": ""
   },
   "apps/server/test/ingest.test.ts": {
